@@ -1,0 +1,385 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "name": "Chennai", "id": "chennai", "district": "Chennai" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [80.1500, 13.2000], [80.3000, 13.1500], [80.3200, 13.0000], [80.2950, 12.9500], [80.1800, 12.9800], [80.1500, 13.2000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Thiruvallur", "id": "thiruvallur", "district": "Thiruvallur" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [79.5000, 13.6000], [80.0000, 13.5000], [80.1500, 13.2000], [80.1800, 12.9800], [79.8000, 13.0500], [79.5000, 13.3000], [79.5000, 13.6000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Kanchipuram", "id": "kanchipuram", "district": "Kanchipuram" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [79.5000, 13.0000], [79.9000, 12.9500], [80.1800, 12.9800], [80.1000, 12.6500], [79.7000, 12.7000], [79.5000, 13.0000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Chengalpattu", "id": "chengalpattu", "district": "Chengalpattu" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [79.7000, 12.7000], [80.1000, 12.6500], [80.1500, 12.4000], [79.8000, 12.3500], [79.6000, 12.5000], [79.7000, 12.7000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Viluppuram", "id": "viluppuram", "district": "Viluppuram" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.8000, 12.1000], [79.6000, 12.2000], [79.8000, 12.3500], [79.7000, 11.8000], [79.4000, 11.7000], [79.0000, 11.8000], [78.8000, 12.1000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Cuddalore", "id": "cuddalore", "district": "Cuddalore" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [79.4000, 11.7000], [79.7000, 11.8000], [79.9000, 11.7500], [79.8500, 11.4000], [79.5000, 11.4500], [79.4000, 11.7000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Kallakurichi", "id": "kallakurichi", "district": "Kallakurichi" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.8000, 12.1000], [79.0000, 11.8000], [78.7000, 11.6000], [78.5000, 11.8000], [78.8000, 12.1000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Tiruvannamalai", "id": "tiruvannamalai", "district": "Tiruvannamalai" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.5000, 12.5000], [79.2000, 12.5000], [79.5000, 13.0000], [79.0000, 13.0000], [78.5000, 12.5000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Vellore", "id": "vellore", "district": "Vellore" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.5000, 13.2000], [79.2000, 13.2000], [79.0000, 13.0000], [79.5000, 13.3000], [79.5000, 13.6000], [78.8000, 13.5000], [78.5000, 13.2000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Ranipet", "id": "ranipet", "district": "Ranipet" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.8000, 13.0000], [79.5000, 13.0000], [79.5000, 13.3000], [79.0000, 13.0000], [78.8000, 13.0000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Tirupattur", "id": "tirupattur", "district": "Tirupattur" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.3000, 12.8000], [78.8000, 13.0000], [78.5000, 12.5000], [78.3000, 12.8000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Krishnagiri", "id": "krishnagiri", "district": "Krishnagiri" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.5000, 12.8000], [78.3000, 12.8000], [78.5000, 12.5000], [78.3000, 12.2000], [77.8000, 12.3000], [77.5000, 12.8000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Dharmapuri", "id": "dharmapuri", "district": "Dharmapuri" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.5000, 12.8000], [77.8000, 12.3000], [77.9000, 12.0000], [77.5000, 12.0000], [77.5000, 12.8000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Salem", "id": "salem", "district": "Salem" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.8000, 12.3000], [78.3000, 12.2000], [78.5000, 11.8000], [78.0000, 11.5000], [77.9000, 12.0000], [77.8000, 12.3000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Namakkal", "id": "namakkal", "district": "Namakkal" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.9000, 11.5000], [78.5000, 11.5000], [78.5000, 11.0000], [77.9000, 11.2000], [77.9000, 11.5000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Erode", "id": "erode", "district": "Erode" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.0000, 11.8000], [77.9000, 11.5000], [77.9000, 11.2000], [77.2000, 11.0000], [77.0000, 11.8000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Tiruppur", "id": "tiruppur", "district": "Tiruppur" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.0000, 11.5000], [77.5000, 11.3000], [77.2000, 11.0000], [76.8000, 11.0000], [77.0000, 11.5000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Coimbatore", "id": "coimbatore", "district": "Coimbatore" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [76.5000, 11.5000], [77.2000, 11.2000], [77.0000, 10.8000], [76.5000, 10.8000], [76.5000, 11.5000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Nilgiris", "id": "nilgiris", "district": "Nilgiris" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [76.3000, 11.8000], [77.0000, 11.8000], [77.0000, 11.2000], [76.5000, 11.2000], [76.3000, 11.8000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Karur", "id": "karur", "district": "Karur" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.9000, 11.2000], [78.5000, 11.0000], [78.3000, 10.7000], [77.8000, 10.8000], [77.9000, 11.2000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Tiruchirappalli", "id": "tiruchirappalli", "district": "Tiruchirappalli" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.3000, 11.2000], [79.0000, 11.2000], [79.0000, 10.6000], [78.5000, 10.5000], [78.3000, 10.7000], [78.3000, 11.2000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Perambalur", "id": "perambalur", "district": "Perambalur" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.5000, 11.5000], [79.0000, 11.5000], [79.0000, 11.2000], [78.5000, 11.0000], [78.5000, 11.5000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Ariyalur", "id": "ariyalur", "district": "Ariyalur" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [79.0000, 11.5000], [79.5000, 11.4500], [79.4000, 11.0000], [79.0000, 11.2000], [79.0000, 11.5000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Thanjavur", "id": "thanjavur", "district": "Thanjavur" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [79.0000, 11.0000], [79.5000, 11.0000], [79.5000, 10.5000], [79.0000, 10.5000], [79.0000, 11.0000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Tiruvarur", "id": "tiruvarur", "district": "Tiruvarur" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [79.3000, 10.9000], [79.8000, 10.8000], [79.8000, 10.4000], [79.3000, 10.4000], [79.3000, 10.9000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Nagapattinam", "id": "nagapattinam", "district": "Nagapattinam" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [79.5000, 11.0000], [79.9000, 11.0000], [79.9000, 10.3000], [79.5000, 10.3000], [79.5000, 11.0000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Mayiladuthurai", "id": "mayiladuthurai", "district": "Mayiladuthurai" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [79.4000, 11.0000], [79.5000, 11.4500], [79.8500, 11.4000], [79.8000, 11.0000], [79.4000, 11.0000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Pudukkottai", "id": "pudukkottai", "district": "Pudukkottai" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.5000, 10.5000], [79.3000, 10.5000], [79.3000, 10.0000], [78.8000, 9.9000], [78.5000, 10.5000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Sivaganga", "id": "sivaganga", "district": "Sivaganga" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.5000, 10.0000], [79.0000, 10.0000], [79.0000, 9.5000], [78.5000, 9.5000], [78.5000, 10.0000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Ramanathapuram", "id": "ramanathapuram", "district": "Ramanathapuram" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [78.8000, 9.5000], [79.3000, 9.5000], [79.3000, 9.0000], [78.8000, 9.0000], [78.8000, 9.5000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Virudhunagar", "id": "virudhunagar", "district": "Virudhunagar" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.8000, 9.8000], [78.5000, 9.8000], [78.5000, 9.3000], [77.8000, 9.3000], [77.8000, 9.8000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Theni", "id": "theni", "district": "Theni" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.2000, 10.2000], [77.8000, 10.2000], [77.8000, 9.6000], [77.2000, 9.6000], [77.2000, 10.2000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Dindigul", "id": "dindigul", "district": "Dindigul" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.5000, 10.8000], [78.3000, 10.7000], [78.0000, 10.2000], [77.5000, 10.2000], [77.5000, 10.8000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Madurai", "id": "madurai", "district": "Madurai" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.8000, 10.2000], [78.5000, 10.2000], [78.5000, 9.8000], [77.8000, 9.8000], [77.8000, 10.2000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Tenkasi", "id": "tenkasi", "district": "Tenkasi" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.2000, 9.2000], [77.8000, 9.3000], [77.8000, 8.8000], [77.2000, 8.8000], [77.2000, 9.2000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Tirunelveli", "id": "tirunelveli", "district": "Tirunelveli" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.2000, 9.0000], [78.2000, 9.0000], [78.2000, 8.5000], [77.5000, 8.5000], [77.2000, 9.0000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Thoothukudi", "id": "thoothukudi", "district": "Thoothukudi" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.8000, 9.3000], [78.5000, 9.3000], [78.5000, 8.7000], [78.0000, 8.5000], [77.8000, 9.3000]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "name": "Kanyakumari", "id": "kanyakumari", "district": "Kanyakumari" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [77.2000, 8.5000], [77.8000, 8.5000], [77.8000, 8.1000], [77.5000, 8.0000], [77.2000, 8.5000]
+        ]]
+      }
+    }
+  ]
+}

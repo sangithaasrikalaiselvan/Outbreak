@@ -1,0 +1,297 @@
+================================================================================
+                     BED MANAGEMENT API EXAMPLES
+================================================================================
+
+This file contains example API calls for the bed management enhancement endpoints.
+
+================================================================================
+CURL EXAMPLES
+================================================================================
+
+--------------------------------------------------------------------------------
+1. GET DEPARTMENT FORECAST
+--------------------------------------------------------------------------------
+
+# Get forecast for all wards in Cardiology
+curl -X GET "http://127.0.0.1:8000/api/departments/Cardiology/forecast"
+
+# Response:
+# {
+#   "department": "Cardiology",
+#   "forecasts": {
+#     "General Ward": null,
+#     "ICU": 4.5,
+#     "Intermediate Care": null
+#   },
+#   "timestamp": "2026-02-15T10:30:00"
+# }
+
+--------------------------------------------------------------------------------
+2. GET WARD FORECAST
+--------------------------------------------------------------------------------
+
+# Get forecast for specific ward
+curl -X GET "http://127.0.0.1:8000/api/departments/Cardiology/wards/ICU/forecast"
+
+# Response:
+# {
+#   "department": "Cardiology",
+#   "ward": "ICU",
+#   "forecast_hours": 4.5,
+#   "timestamp": "2026-02-15T10:30:00"
+# }
+
+--------------------------------------------------------------------------------
+3. ADD BED CAPACITY
+--------------------------------------------------------------------------------
+
+# Add 1 bed (default)
+curl -X POST "http://127.0.0.1:8000/api/departments/Emergency/wards/Resuscitation%20Bay/add-capacity"
+
+# Add 5 beds
+curl -X POST "http://127.0.0.1:8000/api/departments/Emergency/wards/Resuscitation%20Bay/add-capacity?beds_to_add=5"
+
+# Response:
+# {
+#   "department": "Emergency",
+#   "ward": "Resuscitation Bay",
+#   "total": 35,
+#   "occupied": 0,
+#   "available": 35,
+#   "minBeds": 30,
+#   "message": "Added 5 bed(s) to capacity",
+#   "last_updated": "2026-02-15T10:35:00"
+# }
+
+--------------------------------------------------------------------------------
+4. REMOVE BED CAPACITY
+--------------------------------------------------------------------------------
+
+# Remove 1 bed (default)
+curl -X POST "http://127.0.0.1:8000/api/departments/Emergency/wards/Resuscitation%20Bay/remove-capacity"
+
+# Remove 3 beds
+curl -X POST "http://127.0.0.1:8000/api/departments/Emergency/wards/Resuscitation%20Bay/remove-capacity?beds_to_remove=3"
+
+# Response (success):
+# {
+#   "department": "Emergency",
+#   "ward": "Resuscitation Bay",
+#   "total": 32,
+#   "occupied": 0,
+#   "available": 32,
+#   "minBeds": 30,
+#   "message": "Removed 3 bed(s) from capacity",
+#   "last_updated": "2026-02-15T10:40:00"
+# }
+
+# Response (error - below minimum):
+# {
+#   "detail": "Cannot reduce below minimum bed count of 30"
+# }
+
+--------------------------------------------------------------------------------
+5. INCREMENT OCCUPIED (Admit Patient)
+--------------------------------------------------------------------------------
+
+curl -X POST "http://127.0.0.1:8000/api/departments/Cardiology/wards/General%20Ward/increment"
+
+# Response:
+# {
+#   "department": "Cardiology",
+#   "ward_name": "General Ward",
+#   "total_beds": 30,
+#   "occupied": 1,
+#   "available": 29,
+#   "occupancy_percentage": 3.3,
+#   "message": "Bed occupied successfully"
+# }
+
+--------------------------------------------------------------------------------
+6. DECREMENT OCCUPIED (Discharge Patient)
+--------------------------------------------------------------------------------
+
+curl -X POST "http://127.0.0.1:8000/api/departments/Cardiology/wards/General%20Ward/decrement"
+
+# Response:
+# {
+#   "department": "Cardiology",
+#   "ward_name": "General Ward",
+#   "total_beds": 30,
+#   "occupied": 0,
+#   "available": 30,
+#   "occupancy_percentage": 0.0,
+#   "message": "Bed released successfully"
+# }
+
+--------------------------------------------------------------------------------
+7. GET CRITICAL WARDS
+--------------------------------------------------------------------------------
+
+# Get wards filling within 2 hours (default)
+curl -X GET "http://127.0.0.1:8000/api/departments/analytics/critical-wards"
+
+# Get wards filling within 4 hours
+curl -X GET "http://127.0.0.1:8000/api/departments/analytics/critical-wards?threshold_hours=4.0"
+
+# Response:
+# {
+#   "threshold_hours": 4.0,
+#   "critical_wards": [
+#     {
+#       "department": "Emergency",
+#       "ward": "Resuscitation Bay",
+#       "forecast_hours": 1.5,
+#       "status": "critical"
+#     },
+#     {
+#       "department": "Cardiology",
+#       "ward": "ICU",
+#       "forecast_hours": 3.2,
+#       "status": "critical"
+#     }
+#   ],
+#   "count": 2,
+#   "timestamp": "2026-02-15T10:45:00"
+# }
+
+================================================================================
+PYTHON EXAMPLES
+================================================================================
+
+--------------------------------------------------------------------------------
+Using requests library
+--------------------------------------------------------------------------------
+
+import requests
+
+BASE_URL = "http://127.0.0.1:8000/api/departments"
+
+# Get department forecast
+response = requests.get(f"{BASE_URL}/Cardiology/forecast")
+forecasts = response.json()
+print(f"Cardiology forecasts: {forecasts}")
+
+# Add bed capacity
+response = requests.post(
+    f"{BASE_URL}/Emergency/wards/Resuscitation Bay/add-capacity",
+    params={"beds_to_add": 3}
+)
+result = response.json()
+print(f"New total: {result['total']} beds")
+
+# Remove bed capacity
+response = requests.post(
+    f"{BASE_URL}/Emergency/wards/Resuscitation Bay/remove-capacity",
+    params={"beds_to_remove": 2}
+)
+if response.status_code == 200:
+    result = response.json()
+    print(f"Updated total: {result['total']} beds")
+else:
+    error = response.json()
+    print(f"Error: {error['detail']}")
+
+# Admit patient
+response = requests.post(f"{BASE_URL}/Cardiology/wards/ICU/increment")
+if response.status_code == 200:
+    result = response.json()
+    print(f"ICU now has {result['occupied']} occupied beds")
+
+# Discharge patient
+response = requests.post(f"{BASE_URL}/Cardiology/wards/ICU/decrement")
+if response.status_code == 200:
+    result = response.json()
+    print(f"ICU now has {result['occupied']} occupied beds")
+
+# Get critical wards
+response = requests.get(
+    f"{BASE_URL}/analytics/critical-wards",
+    params={"threshold_hours": 3.0}
+)
+critical = response.json()
+print(f"Found {critical['count']} critical wards")
+for ward in critical['critical_wards']:
+    print(f"  - {ward['department']}/{ward['ward']}: {ward['forecast_hours']} hrs")
+
+--------------------------------------------------------------------------------
+Using aiohttp (async)
+--------------------------------------------------------------------------------
+
+import aiohttp
+import asyncio
+
+async def manage_beds():
+    async with aiohttp.ClientSession() as session:
+        # Get forecast
+        async with session.get(
+            "http://127.0.0.1:8000/api/departments/Cardiology/forecast"
+        ) as resp:
+            data = await resp.json()
+            print(f"Forecasts: {data['forecasts']}")
+        
+        # Add capacity
+        async with session.post(
+            "http://127.0.0.1:8000/api/departments/Emergency/wards/Resuscitation Bay/add-capacity",
+            params={"beds_to_add": 2}
+        ) as resp:
+            data = await resp.json()
+            print(f"New capacity: {data['total']}")
+
+asyncio.run(manage_beds())
+
+================================================================================
+JAVASCRIPT/FETCH EXAMPLES
+================================================================================
+
+// Get department forecast
+fetch('http://127.0.0.1:8000/api/departments/Cardiology/forecast')
+  .then(res => res.json())
+  .then(data => console.log('Forecasts:', data.forecasts));
+
+// Add bed capacity
+fetch('http://127.0.0.1:8000/api/departments/Emergency/wards/Resuscitation%20Bay/add-capacity?beds_to_add=3', {
+  method: 'POST'
+})
+  .then(res => res.json())
+  .then(data => console.log('New total:', data.total));
+
+// Get critical wards
+fetch('http://127.0.0.1:8000/api/departments/analytics/critical-wards?threshold_hours=2.0')
+  .then(res => res.json())
+  .then(data => {
+    console.log(`Found ${data.count} critical wards`);
+    data.critical_wards.forEach(ward => {
+      console.log(`${ward.department}/${ward.ward}: ${ward.forecast_hours} hrs`);
+    });
+  });
+
+================================================================================
+ERROR HANDLING
+================================================================================
+
+Status Codes:
+- 200: Success
+- 201: Created
+- 400: Bad Request (constraint violation)
+- 404: Not Found (department/ward doesn't exist)
+- 500: Server Error
+
+Common Errors:
+
+1. Ward not found:
+   { "detail": "Ward 'Invalid' not found in department 'Cardiology'" }
+
+2. Below minimum beds:
+   { "detail": "Cannot reduce below minimum bed count of 30" }
+
+3. Below occupied count:
+   { "detail": "Cannot reduce below current occupied count of 25" }
+
+4. At full capacity:
+   { "detail": "Ward 'ICU' is at full capacity" }
+
+5. No occupied beds to release:
+   { "detail": "Ward 'ICU' has no occupied beds to release" }
+
+================================================================================

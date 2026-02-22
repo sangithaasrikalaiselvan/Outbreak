@@ -1,0 +1,47 @@
+{
+  "last_updated": "2026-02-15T00:00:00",
+  "departments": {
+    "Cardiology": {
+      "wards": [
+        { "name": "General Ward", "total": 30, "occupied": 0, "available": 30, "wardCode": "C-GW", "minBeds": 30 },
+        { "name": "ICU", "total": 20, "occupied": 0, "available": 20, "wardCode": "C-ICU", "minBeds": 20 },
+        { "name": "Intermediate Care", "total": 10, "occupied": 0, "available": 10, "wardCode": "C-IC", "minBeds": 10 }
+      ],
+      "admission_logs": []
+    },
+    "Neurology": {
+      "wards": [
+        { "name": "Neuro General Ward", "total": 15, "occupied": 0, "available": 15, "wardCode": "N-NGW", "minBeds": 15 },
+        { "name": "Neuro ICU", "total": 15, "occupied": 0, "available": 15, "wardCode": "N-NICU", "minBeds": 15 },
+        { "name": "Stroke ICU", "total": 10, "occupied": 0, "available": 10, "wardCode": "N-SICU", "minBeds": 10 },
+        { "name": "Neuro Step Down Unit", "total": 10, "occupied": 0, "available": 10, "wardCode": "N-NSU", "minBeds": 10 }
+      ],
+      "admission_logs": []
+    },
+    "General Medicine": {
+      "wards": [
+        { "name": "General Medicine Ward", "total": 30, "occupied": 0, "available": 30, "wardCode": "GM-GMW", "minBeds": 30 },
+        { "name": "High Dependency Unit", "total": 20, "occupied": 0, "available": 20, "wardCode": "GM-HDU", "minBeds": 20 },
+        { "name": "Isolation Ward", "total": 20, "occupied": 0, "available": 20, "wardCode": "GM-IW", "minBeds": 20 }
+      ],
+      "admission_logs": []
+    },
+    "Emergency": {
+      "wards": [
+        { "name": "Resuscitation Bay", "total": 30, "occupied": 0, "available": 30, "wardCode": "E-RB", "minBeds": 30 },
+        { "name": "Observation Ward", "total": 20, "occupied": 0, "available": 20, "wardCode": "E-OW", "minBeds": 20 },
+        { "name": "Minor Treatment Ward", "total": 20, "occupied": 0, "available": 20, "wardCode": "E-MTW", "minBeds": 20 }
+      ],
+      "admission_logs": []
+    },
+    "Gynecology": {
+      "wards": [
+        { "name": "Maternity", "total": 20, "occupied": 0, "available": 20, "wardCode": "G-MAT", "minBeds": 20 },
+        { "name": "Antenatal", "total": 15, "occupied": 0, "available": 15, "wardCode": "G-ANT", "minBeds": 15 },
+        { "name": "Postnatal", "total": 15, "occupied": 0, "available": 15, "wardCode": "G-POST", "minBeds": 15 },
+        { "name": "Minor Treatment", "total": 10, "occupied": 0, "available": 10, "wardCode": "G-MT", "minBeds": 10 }
+      ],
+      "admission_logs": []
+    }
+  }
+}

@@ -1,0 +1,12 @@
+﻿Patient: John Doe
+Age: 55 years old
+Gender: Male
+Blood Pressure: 145/92
+Heart Rate: 88 bpm
+Temperature: 37.8 C
+
+Chief Complaint: chest pain, shortness of breath, fatigue
+
+Past Medical History: Hypertension, Diabetes
+
+Clinical Notes: Patient presents with acute chest discomfort radiating to left arm.
