@@ -301,7 +301,13 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   useEffect(() => {
-    const eventSource = new EventSource("http://127.0.0.1:8000/api/patients/realtime");
+    // Get selected hospital from localStorage for hospital-specific data stream
+    const selectedHospital = localStorage.getItem('selectedHospital');
+    const url = selectedHospital 
+      ? `http://127.0.0.1:8000/api/patients/realtime?hospital=${encodeURIComponent(selectedHospital)}`
+      : "http://127.0.0.1:8000/api/patients/realtime";
+    
+    const eventSource = new EventSource(url);
     eventSource.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);

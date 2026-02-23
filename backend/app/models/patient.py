@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import List
+from typing import List, Optional
+from datetime import datetime
 
 from pydantic import BaseModel, Field
 
@@ -92,6 +93,12 @@ class Patient(BaseModel):
     contributingFactors: List[str] = Field(default_factory=list)
     reasonSummary: str
     confidenceScore: float = Field(..., ge=0.0, le=1.0)
+    
+    # Extended fields for epidemic tracking (not displayed in frontend)
+    hospital_id: Optional[str] = Field(None, description="Hospital identifier")
+    district_id: Optional[str] = Field(None, description="District identifier")
+    symptom_cluster: Optional[str] = Field(None, description="Symptom cluster type")
+    epi_until: Optional[datetime] = Field(None, description="Epidemic tracking end date")
 
 
 class RealtimePatientPayload(BaseModel):
