@@ -1,14 +1,35 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { MapContainer, TileLayer, GeoJSON, Marker, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { DistrictData, RiskLevel } from "@/data/mockData";
+import { DistrictData } from "@/data/mockData";
+
+// ── Fix Leaflet's missing default marker icons when bundled with Vite ─────────
+import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
+import markerIcon from "leaflet/dist/images/marker-icon.png";
+import markerShadow from "leaflet/dist/images/marker-shadow.png";
+delete (L.Icon.Default.prototype as any)._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconUrl: markerIcon,
+  iconRetinaUrl: markerIcon2x,
+  shadowUrl: markerShadow,
+});
 
 interface TamilNaduMapProps {
   districts: DistrictData[];
   selectedDistrict: string | null;
   onSelectDistrict: (id: string) => void;
 }
+
+// ── Risk palette ─────────────────────────────────────────────────────────────
+const RISK_META = [
+  { key: "Normal",   color: "#16a34a", border: "#15803d" },
+  { key: "Watch",    color: "#ca8a04", border: "#a16207" },
+  { key: "Warning",  color: "#ea580c", border: "#c2410c" },
+  { key: "Critical", color: "#dc2626", border: "#991b1b" },
+] as const;
+const RISK_COLORS: Record<string, string> = Object.fromEntries(RISK_META.map(r => [r.key, r.color]));
+const RISK_BORDER:  Record<string, string> = Object.fromEntries(RISK_META.map(r => [r.key, r.border]));
 
 const hospitalLocations = [
   { name: "Apollo Hospital Greams Road", district: "Chennai", lat: 13.0605, lng: 80.2511 },
@@ -42,160 +63,180 @@ const hospitalLocations = [
   { name: "Jayam Nallam Hospital", district: "Viluppuram", lat: 11.9350, lng: 79.4700 }
 ];
 
-const plusIcon = L.divIcon({
-  className: "custom-plus-icon",
-  html: `<div style="font-size:18px;color:#38bdf8;font-weight:bold;">+</div>`,
-  iconSize: [20, 20],
-  iconAnchor: [10, 10]
+const PLUS_ICON = L.divIcon({
+  className: "",
+  html: `<div style="width:18px;height:18px;background:#0ea5e9;border-radius:50%;border:2px solid #fff;box-shadow:0 0 6px #0ea5e9aa;display:flex;align-items:center;justify-content:center;"><span style="color:#fff;font-size:13px;font-weight:900;line-height:1;">+</span></div>`,
+  iconSize: [18, 18],
+  iconAnchor: [9, 9],
 });
 
-function getDistrictColor(risk: string) {
-  switch (risk) {
-    case "Normal":
-      return "#22c55e";
-    case "Watch":
-      return "#eab308";
-    case "Warning":
-      return "#f97316";
-    case "Critical":
-      return "#ef4444";
-    default:
-      return "#334155";
-  }
+// ── Auto-fit map to GeoJSON bounds (runs only once) ───────────────────────────
+function FitBounds({ layerRef }: { layerRef: React.RefObject<L.GeoJSON | null> }) {
+  const map = useMap();
+  const done = useRef(false);
+  useEffect(() => {
+    if (!done.current && layerRef.current) {
+      const b = layerRef.current.getBounds();
+      if (b.isValid()) { map.fitBounds(b, { padding: [24, 24] }); done.current = true; }
+    }
+  });
+  return null;
 }
 
-function FitBoundsComponent({ geoJsonRef }: { geoJsonRef: React.RefObject<L.GeoJSON> }) {
-  const map = useMap();
-  
-  useEffect(() => {
-    if (geoJsonRef.current) {
-      const bounds = geoJsonRef.current.getBounds();
-      map.fitBounds(bounds, { padding: [20, 20] });
-    }
-  }, [geoJsonRef, map]);
+// ── Tooltip HTML ──────────────────────────────────────────────────────────────
+function bar(value: number, color: string) {
+  return `<div style="height:5px;background:#e5e7eb;border-radius:3px;margin-top:2px;">
+    <div style="height:5px;width:${Math.min(value,100)}%;background:${color};border-radius:3px;"></div></div>`;
+}
+function buildTooltip(d: DistrictData & { risk: string }) {
+  return `
+    <div style="font-family:Inter,sans-serif;min-width:170px;">
+      <div style="font-size:14px;font-weight:700;color:#111827;margin-bottom:4px;">${d.name}</div>
+      <div style="font-size:12px;font-weight:600;color:${RISK_COLORS[d.risk]};margin-bottom:6px;">● ${d.risk} &nbsp;·&nbsp; ${d.confidence}% conf.</div>
+      <div style="font-size:11px;color:#6b7280;margin-bottom:1px;">Cluster: <span style="color:#374151;">${d.dominantCluster}</span></div>
+      <div style="font-size:11px;color:#6b7280;margin-bottom:8px;">Hospitals: <span style="color:#374151;">${d.activeHospitals}</span></div>
+      <div style="font-size:10px;color:#9ca3af;">ER Load &nbsp;${d.erLoad}%</div>${bar(d.erLoad,"#f97316")}
+      <div style="font-size:10px;color:#9ca3af;margin-top:5px;">ICU Usage &nbsp;${d.icuUsage}%</div>${bar(d.icuUsage,"#dc2626")}
+      <div style="font-size:10px;color:#9ca3af;margin-top:5px;">Fever Cases &nbsp;${d.feverCases}%</div>${bar(d.feverCases,"#ca8a04")}
+    </div>`;
+}
 
-  return null;
+// ── Floating legend ───────────────────────────────────────────────────────────
+function RiskLegend() {
+  return (
+    <div style={{ position:"absolute", bottom:28, left:12, zIndex:1000,
+      background:"rgba(255,255,255,0.92)", border:"1px solid #d1d5db",
+      borderRadius:8, padding:"8px 12px", boxShadow:"0 2px 8px rgba(0,0,0,0.15)",
+      pointerEvents:"none", backdropFilter:"blur(4px)" }}>
+      <div style={{ fontSize:10, fontWeight:700, color:"#6b7280", marginBottom:6,
+        letterSpacing:"0.08em", textTransform:"uppercase" }}>Risk Level</div>
+      {RISK_META.map(r => (
+        <div key={r.key} style={{ display:"flex", alignItems:"center", gap:6, marginBottom:3 }}>
+          <div style={{ width:12, height:12, borderRadius:3, background:r.color, flexShrink:0 }} />
+          <span style={{ fontSize:11, color:"#374151" }}>{r.key}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export default function TamilNaduMap({ districts, selectedDistrict, onSelectDistrict }: TamilNaduMapProps) {
   const geoJsonRef = useRef<L.GeoJSON | null>(null);
-  const [geoJsonData, setGeoJsonData] = useState<any>(null);
+  const [geoJsonData, setGeoJsonData] = useState<GeoJSON.FeatureCollection | null>(null);
 
-  const districtRiskData = districts.reduce((acc, d) => {
-    acc[d.id] = {
-      risk: d.riskLevel === "normal" ? "Normal" :
-            d.riskLevel === "watch" ? "Watch" :
-            d.riskLevel === "warning" ? "Warning" : "Critical",
-      ...d
-    };
-    return acc;
-  }, {} as Record<string, any>);
+  // Normalize riskLevel → display string, memoised
+  const riskMap = useMemo(() =>
+    Object.fromEntries(districts.map(d => [
+      d.id,
+      {
+        ...d,
+        risk: d.riskLevel === "normal" ? "Normal"
+            : d.riskLevel === "watch"   ? "Watch"
+            : d.riskLevel === "warning" ? "Warning"
+            : "Critical",
+      },
+    ])),
+    [districts]
+  );
+
+  // Changing key forces GeoJSON remount → onEachFeature always runs with fresh data
+  // This is the correct fix for the stale-closure problem (no useEffect workaround needed)
+  const geoJsonKey = useMemo(
+    () => districts.map(d => `${d.id}:${d.riskLevel}`).join("|") + "|" + (selectedDistrict ?? ""),
+    [districts, selectedDistrict]
+  );
 
   useEffect(() => {
     fetch("/maps/tamilnadu-districts.geojson")
-      .then(res => res.json())
+      .then(r => r.json())
       .then(data => setGeoJsonData(data))
-      .catch(err => console.error("Failed to load GeoJSON:", err));
+      .catch(err => console.error("[TamilNaduMap] GeoJSON load failed:", err));
   }, []);
 
-  const getDistrictStyle = (feature: any) => {
-    const districtId = feature.properties?.id;
-    const risk = districtRiskData[districtId]?.risk;
-    const isSelected = selectedDistrict === districtId;
-
+  const getStyle = useCallback((feature: GeoJSON.Feature | undefined): L.PathOptions => {
+    const id = feature?.properties?.id as string | undefined;
+    const d  = id ? riskMap[id] : undefined;
+    const risk = d?.risk ?? "Normal";
+    const selected = id === selectedDistrict;
     return {
-      fillColor: getDistrictColor(risk),
-      weight: isSelected ? 3 : 1,
-      color: isSelected ? "#06b6d4" : "#1e293b",
-      fillOpacity: 0.7
+      fillColor:   RISK_COLORS[risk] ?? "#6b7280",
+      fillOpacity: selected ? 0.88 : 0.68,
+      color:       selected ? "#2563eb" : "#ffffff",
+      weight:      selected ? 3 : 1.2,
     };
-  };
+  }, [riskMap, selectedDistrict]);
 
-  const onEachFeature = (feature: any, layer: L.Layer) => {
-    const districtId = feature.properties?.id;
-    if (!districtId) return;
+  const onEachFeature = useCallback((feature: GeoJSON.Feature, layer: L.Layer) => {
+    const id = feature.properties?.id as string | undefined;
+    if (!id) return;
+    const d = riskMap[id];
+    if (!d) return;
 
-    const district = districtRiskData[districtId];
-    if (!district) return;
-
-    layer.bindTooltip(
-      `<div style="font-family: Inter, sans-serif;">
-        <strong style="font-size: 14px;">${district.name}</strong><br/>
-        <span style="font-weight: 600;">${district.risk}</span><br/>
-        <span style="font-size: 12px;">Cluster: ${district.dominantCluster}</span><br/>
-        <span style="font-size: 12px;">Hospitals: ${district.activeHospitals}</span>
-      </div>`,
-      { sticky: true }
-    );
+    (layer as L.Path).bindTooltip(buildTooltip(d), {
+      sticky: true,
+      opacity: 1,
+      className: "tn-map-tooltip",
+    });
 
     layer.on({
-      click: () => {
-        onSelectDistrict(districtId);
-      },
+      click: () => onSelectDistrict(id),
       mouseover: (e: L.LeafletMouseEvent) => {
-        const target = e.target;
-        target.setStyle({ weight: 3 });
+        e.target.setStyle({ fillOpacity: 0.92, weight: 2.5, color: RISK_BORDER[d.risk] ?? "#374151" });
       },
       mouseout: (e: L.LeafletMouseEvent) => {
-        if (geoJsonRef.current && selectedDistrict !== districtId) {
-          geoJsonRef.current.resetStyle(e.target);
-        }
-      }
+        if (geoJsonRef.current) geoJsonRef.current.resetStyle(e.target);
+      },
     });
-  };
-
-  useEffect(() => {
-    if (geoJsonRef.current) {
-      geoJsonRef.current.eachLayer((layer: any) => {
-        const districtId = layer.feature?.properties?.id;
-        if (districtId) {
-          layer.setStyle(getDistrictStyle(layer.feature));
-        }
-      });
-    }
-  }, [selectedDistrict, districts]);
+  }, [riskMap, selectedDistrict, onSelectDistrict]);
 
   if (!geoJsonData) {
     return (
-      <div className="glass-card p-4 flex-1" style={{ minHeight: "400px" }}>
+      <div className="glass-card p-4 flex-1" style={{ minHeight: 400 }}>
         <span className="section-title">Tamil Nadu District Heatmap</span>
-        <div className="flex items-center justify-center h-full">
-          <span className="text-muted-foreground">Loading map...</span>
-        </div>
+        <div className="flex items-center justify-center h-full text-muted-foreground text-sm">Loading map…</div>
       </div>
     );
   }
 
   return (
-    <div className="glass-card p-4 flex-1" style={{ minHeight: "400px", maxHeight: "600px" }}>
+    <div className="glass-card p-4 flex-1" style={{ minHeight: 400, maxHeight: 600, position: "relative" }}>
       <span className="section-title">Tamil Nadu District Heatmap</span>
-      <div style={{ height: "calc(100% - 32px)", marginTop: "8px" }}>
+      <div style={{ height: "calc(100% - 32px)", marginTop: 8, position: "relative" }}>
         <MapContainer
-          center={[10.8505, 78.6569]}
-          zoom={6}
-          style={{ height: "100%", width: "100%", borderRadius: "8px" }}
-          zoomControl={true}
+          center={[11.5, 79.5]}
+          zoom={7}
+          style={{ height: "100%", width: "100%", borderRadius: 8 }}
+          zoomControl
         >
+          {/* Light basemap — district colors pop properly on white/light background */}
           <TileLayer
-            attribution=""
-            url="https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png"
+            attribution="&copy; <a href='https://carto.com/'>CARTO</a>"
+            url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
           />
+
+          {/* Re-keyed on every risk/selection change → clean remount, no stale closure */}
           <GeoJSON
+            key={geoJsonKey}
             ref={geoJsonRef}
             data={geoJsonData}
-            style={getDistrictStyle}
+            style={getStyle}
             onEachFeature={onEachFeature}
           />
-          {geoJsonData && <FitBoundsComponent geoJsonRef={geoJsonRef} />}
+
+          <FitBounds layerRef={geoJsonRef} />
+
           {hospitalLocations.map(h => (
-            <Marker key={h.name} position={[h.lat, h.lng]} icon={plusIcon}>
+            <Marker key={h.name} position={[h.lat, h.lng]} icon={PLUS_ICON}>
               <Popup>
-                <strong>{h.name}</strong><br/>
-                District: {h.district}
+                <strong style={{ fontSize: 13 }}>{h.name}</strong><br />
+                <span style={{ fontSize: 11, color: "#6b7280" }}>{h.district} District</span>
               </Popup>
             </Marker>
           ))}
         </MapContainer>
+
+        {/* Legend rendered outside MapContainer so z-index works cleanly */}
+        <RiskLegend />
       </div>
     </div>
   );

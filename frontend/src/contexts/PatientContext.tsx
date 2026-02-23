@@ -659,40 +659,71 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return false;
     }
 
-    const dept = patient.department as Department;
+    // Map disease-named departments (widespread cases) to real ward departments
+    const DISEASE_DEPT_MAP: Record<string, Department> = {
+      dengue: "General Medicine",
+      influenza: "General Medicine",
+      viral_fever: "General Medicine",
+      chikungunya: "General Medicine",
+      typhoid: "General Medicine",
+      heatstroke: "Emergency",
+      food_poisoning: "Emergency",
+      gastroenteritis: "General Medicine",
+      dehydration: "Emergency",
+      pneumonia: "General Medicine",
+      respiratory_infection: "General Medicine",
+    };
+
+    // Resolve to a valid department that has wards
+    let dept = patient.department as Department;
+    if (!departments[dept] || departments[dept].length === 0) {
+      const mapped = DISEASE_DEPT_MAP[patient.department.toLowerCase()];
+      if (mapped && departments[mapped]?.length > 0) {
+        dept = mapped;
+      } else {
+        // Final fallback to General Medicine
+        dept = "General Medicine" as Department;
+      }
+    }
+
     const wards = departments[dept] || [];
 
-    // Find first ward with available beds
+    // Collect ALL available beds across all wards
+    const availableBeds: { bedId: string; wardName: string; wardCode: string }[] = [];
     for (const ward of wards) {
-      // Find first unoccupied bed in this ward
       for (let bedNum = 1; bedNum <= ward.totalBeds; bedNum++) {
         const bedId = generateBedId(ward.wardCode, bedNum);
-        // Check if bed is already assigned to another patient
         const isOccupied = Object.values(bedAssignments).some(a => a.bedId === bedId);
         if (!isOccupied) {
-          // Assign patient to this bed
-          assignPatientToBed(
-            patient.id,
-            bedId,
-            dept,
-            ward.name,
-            ward.wardCode,
-            patient.synthetic,
-            patient.riskLevel
-          );
-          
-          if (process.env.NODE_ENV === 'development') {
-            console.log(`[Auto-Assign] Patient ${patient.id.substring(0, 8)}... → ${bedId} (${dept}/${ward.name})`);
-          }
-          return true;
+          availableBeds.push({ bedId, wardName: ward.name, wardCode: ward.wardCode });
         }
       }
     }
 
-    if (process.env.NODE_ENV === 'development') {
-      console.warn(`[Auto-Assign] No available beds in ${dept} for patient ${patient.id.substring(0, 8)}...`);
+    if (availableBeds.length === 0) {
+      if (process.env.NODE_ENV === 'development') {
+        console.warn(`[Auto-Assign] No available beds in ${dept} for patient ${patient.id.substring(0, 8)}...`);
+      }
+      return false;
     }
-    return false;
+
+    // Randomly pick one of the available beds
+    const pick = availableBeds[Math.floor(Math.random() * availableBeds.length)];
+
+    assignPatientToBed(
+      patient.id,
+      pick.bedId,
+      dept,
+      pick.wardName,
+      pick.wardCode,
+      patient.synthetic,
+      patient.riskLevel
+    );
+
+    if (process.env.NODE_ENV === 'development') {
+      console.log(`[Auto-Assign] Patient ${patient.id.substring(0, 8)}... → ${pick.bedId} (${dept}/${pick.wardName})`);
+    }
+    return true;
   }, [bedAssignments, departments, assignPatientToBed]);
 
   // Update ref for SSE handler access
