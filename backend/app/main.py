@@ -19,6 +19,8 @@ from app.routers.patients import router as patients_router
 from app.routers.realtime import router as realtime_router
 from app.routers.upload import router as upload_router
 from app.routers.admin import router as admin_router
+from app.routers.state_admin import router as state_admin_router
+from app.routers.hospital_notices import router as hospital_notices_router
 
 # Initialize FastAPI application
 app = FastAPI(
@@ -55,6 +57,10 @@ app.include_router(patients_router)
 app.include_router(realtime_router)
 app.include_router(upload_router)
 app.include_router(admin_router)
+
+# State Admin & Intelligence Layer (Tharun)
+app.include_router(state_admin_router)
+app.include_router(hospital_notices_router)
 
 
 @app.get("/")

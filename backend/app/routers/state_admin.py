@@ -271,6 +271,20 @@ def _utc_now_iso() -> str:
     return datetime.now(tz=timezone.utc).isoformat()
 
 
+def _district_name(district_id: str) -> str:
+    """Resolve display name from San's district registry with string-mangle fallback."""
+    from app.domain.district_registry import get_district_by_id  # noqa: PLC0415
+    rec = get_district_by_id(district_id)
+    return rec["display_name"] if rec else district_id.replace("-", " ").replace("_", " ").title()
+
+
+def _hospital_name(hospital_id: str) -> str:
+    """Resolve display name from San's hospital registry with string-mangle fallback."""
+    from app.domain.hospital_registry import get_hospital_by_id  # noqa: PLC0415
+    rec = get_hospital_by_id(hospital_id)
+    return rec["name"] if rec else hospital_id.replace("-", " ").replace("_", " ").title()
+
+
 def _latest_bucket(snaps: list[SignalSnapshot]) -> Optional[date]:
     """Return the most recent bucket_date from a list of snapshots, or None."""
     if not snaps:
@@ -385,7 +399,7 @@ def _build_district_summary(
 
     return DistrictSummary(
         id              = district_id,
-        name            = district_id.replace("-", " ").title(),
+        name            = _district_name(district_id),
         riskLevel       = risk,
         confidence      = _confidence(total_active, total_critical),
         dominantCluster = dominant,
@@ -411,7 +425,7 @@ def _build_hospital_summary(
 
     return HospitalSummary(
         id              = hospital_id,
-        name            = hospital_id.replace("-", " ").title(),
+        name            = _hospital_name(hospital_id),
         location        = Location(),
         type            = "Government",
         beds            = BedCounts(),   # bed counts are not in epi-signal data
@@ -534,7 +548,7 @@ def list_hospitals_in_district(district_id: str) -> HospitalsResponse:
     ]
 
     return HospitalsResponse(
-        district       = district_id.replace("-", " ").title(),
+        district       = _district_name(district_id),
         hospitals      = hospitals,
         totalHospitals = len(hospitals),
         timestamp      = _utc_now_iso(),
@@ -584,7 +598,7 @@ def risk_heatmap() -> HeatmapResponse:
             HeatmapFeature(
                 properties=HeatmapProperties(
                     districtId    = district_id,
-                    districtName  = district_id.replace("-", " ").title(),
+                    districtName  = _district_name(district_id),
                     riskLevel     = risk,
                     confidence    = conf,
                     color         = _RISK_COLOR[risk],

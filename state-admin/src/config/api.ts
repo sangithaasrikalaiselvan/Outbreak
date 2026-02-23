@@ -2,7 +2,8 @@
  * State Admin API Configuration
  * Backend base URL for Tamil Nadu State-level monitoring endpoints
  */
-export const API_BASE_URL = "http://127.0.0.1:8000";
+// Supports VITE_API_URL env override for deployment flexibility
+export const API_BASE_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 /**
  * API Endpoints for State Admin Dashboard
@@ -65,7 +66,7 @@ export const API_ENDPOINTS = {
 };
 
 /**
- * Fetch helper with error handling
+ * Fetch helper with error handling — throws on error (San)
  */
 export async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
   try {
@@ -76,14 +77,68 @@ export async function apiFetch<T>(url: string, options?: RequestInit): Promise<T
         ...options?.headers,
       },
     });
-    
+
     if (!response.ok) {
       throw new Error(`API Error: ${response.status} ${response.statusText}`);
     }
-    
+
     return await response.json();
   } catch (error) {
     console.error('API request failed:', error);
     throw error;
+  }
+}
+
+// ─── Tharun — State Admin & Intelligence Layer endpoints ──────────────────────
+
+export const STATE_ADMIN_ENDPOINTS = {
+  // Districts
+  districts: `${API_BASE_URL}/api/state-admin/districts`,
+  districtDetail: (id: string) => `${API_BASE_URL}/api/state-admin/districts/${id}`,
+  districtHospitals: (id: string) => `${API_BASE_URL}/api/state-admin/districts/${id}/hospitals`,
+  districtPrediction: (id: string) => `${API_BASE_URL}/api/state-admin/districts/${id}/prediction`,
+
+  // Risk
+  riskHeatmap: `${API_BASE_URL}/api/state-admin/risk/heatmap`,
+
+  // Simulation control
+  simulationState: `${API_BASE_URL}/api/state-admin/simulation/state`,
+  simulationControl: `${API_BASE_URL}/api/state-admin/simulation/control`,
+
+  // ML / Analytics
+  predictions: `${API_BASE_URL}/api/state-admin/analytics/predictions`,
+  aggregate: `${API_BASE_URL}/api/state-admin/aggregate`,
+  runPredictions: `${API_BASE_URL}/api/state-admin/run-predictions`,
+
+  // Alerts
+  alerts: `${API_BASE_URL}/api/state-admin/alerts`,
+
+  // Hospital notices (read by hospitals)
+  hospitalNotices: `${API_BASE_URL}/api/hospital-notices`,
+  markNoticeRead: (id: string) => `${API_BASE_URL}/api/hospital-notices/${id}/read`,
+};
+
+/**
+ * Fetch helper with safe error capture — returns { data?, error? } (Tharun)
+ */
+export async function apiCallStateAdmin<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<{ data?: T; error?: string }> {
+  try {
+    const response = await fetch(endpoint, {
+      headers: { "Content-Type": "application/json", ...options.headers },
+      ...options,
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      return { error: errorData.detail || `API Error: ${response.status}` };
+    }
+
+    const data = await response.json();
+    return { data };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Unknown error" };
   }
 }
