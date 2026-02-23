@@ -17,5 +17,8 @@ pandas>=2.0.0
 # Audio Processing (Whisper - open source, runs locally)
 faster-whisper>=1.0.0
 
+# Supabase (backend-only — synthetic generator + district summary endpoint)
+supabase>=2.3.0
+
 # Development dependencies
 python-dotenv>=1.0.0

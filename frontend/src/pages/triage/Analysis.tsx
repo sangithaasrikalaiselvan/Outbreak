@@ -5,7 +5,7 @@ import { RiskBadge } from "@/components/RiskBadge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { Brain, Shield, Stethoscope, Bed } from "lucide-react";
+import { Brain, Shield, Stethoscope, Bed, LogOut } from "lucide-react";
 
 /**
  * Analysis - Patient Risk & Admission Details Page
@@ -15,9 +15,10 @@ import { Brain, Shield, Stethoscope, Bed } from "lucide-react";
  * - Displays real-time admission status (Active → Discharging → Discharged)
  * - Priority admission explanation shows why patient was prioritized
  * - Status updates in real-time as patient lifecycle progresses
+ * - Manual discharge button allows staff to discharge a patient
  */
 const Analysis = () => {
-  const { selectedPatient, getPatientAdmission, getPatientStatus, patients, selectPatient } = usePatients();
+  const { selectedPatient, getPatientAdmission, getPatientStatus, patients, selectPatient, unassignPatientFromBed } = usePatients();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const patientIdFromUrl = searchParams.get("patientId");
@@ -166,6 +167,17 @@ const Analysis = () => {
                 <p className="text-sm font-medium text-amber-700">Pending Admission</p>
                 <p className="text-xs text-amber-600 mt-1">Patient has not been assigned to a bed yet</p>
               </div>
+            )}
+            {/* Manual Discharge Button */}
+            {admission && status !== "discharged" && (
+              <Button
+                variant="destructive"
+                className="w-full mt-3"
+                onClick={() => unassignPatientFromBed(p.id)}
+              >
+                <LogOut className="h-4 w-4 mr-2" />
+                Discharge Patient
+              </Button>
             )}
           </CardContent>
         </Card>
