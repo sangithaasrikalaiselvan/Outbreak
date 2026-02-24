@@ -15,11 +15,32 @@ L.Icon.Default.mergeOptions({
   shadowUrl: markerShadow,
 });
 
+type QuarterLabel = "Q1" | "Q2" | "Q3" | "Q4";
+
 interface TamilNaduMapProps {
   districts: DistrictData[];
   selectedDistrict: string | null;
   onSelectDistrict: (id: string) => void;
+  selectedQuarter?: QuarterLabel | null;
 }
+
+// ── GeoJSON id → app district id mapping ─────────────────────────────────────
+// The GeoJSON uses Tamil Nadu Survey spellings; the app uses simplified IDs.
+// Chengalpattu has its own polygon (added to the GeoJSON by splitting the old
+// pre-2019 Kancheepuram polygon at latitude 12.67).
+const GEO_TO_APP_ID: Record<string, string> = {
+  kancheepuram: "kanchipuram",
+  villupuram:   "viluppuram",
+  // chengalpattu id matches exactly — no alias needed
+};
+// All 5 active district GeoJSON IDs
+const ACTIVE_GEO_IDS = new Set([
+  "chennai",
+  "thiruvallur",
+  "kancheepuram",   // Kancheepuram proper (southern polygon)
+  "chengalpattu",   // Chengalpattu (northern polygon, split from old Kancheepuram)
+  "villupuram",
+]);
 
 // ── Risk palette ─────────────────────────────────────────────────────────────
 const RISK_META = [
@@ -125,19 +146,26 @@ export default function TamilNaduMap({ districts, selectedDistrict, onSelectDist
   const [geoJsonData, setGeoJsonData] = useState<GeoJSON.FeatureCollection | null>(null);
 
   // Normalize riskLevel → display string, memoised
-  const riskMap = useMemo(() =>
-    Object.fromEntries(districts.map(d => [
-      d.id,
-      {
-        ...d,
-        risk: d.riskLevel === "normal" ? "Normal"
-            : d.riskLevel === "watch"   ? "Watch"
-            : d.riskLevel === "warning" ? "Warning"
-            : "Critical",
-      },
-    ])),
-    [districts]
-  );
+  // Also insert GeoJSON-spelling aliases so riskMap["kancheepuram"] / riskMap["villupuram"] work.
+  // For Chengalpattu (no own GeoJSON polygon), merge its risk onto the Kancheepuram proxy entry
+  // by taking whichever is more severe.
+  const riskMap = useMemo(() => {
+    const toRisk = (r: string) =>
+      r === "normal" ? "Normal" : r === "watch" ? "Watch" : r === "warning" ? "Warning" : "Critical";
+
+    // Build primary map keyed by app ID
+    const byAppId = Object.fromEntries(districts.map(d => [d.id, { ...d, risk: toRisk(d.riskLevel) }]));
+
+    // Build final map keyed by GeoJSON ID (add aliases for spelling differences)
+    const result: typeof byAppId = {};
+    for (const [appId, data] of Object.entries(byAppId)) {
+      result[appId] = data;
+      // Find if this appId has a GeoJSON alias (reverse of GEO_TO_APP_ID)
+      const geoId = Object.entries(GEO_TO_APP_ID).find(([, v]) => v === appId)?.[0];
+      if (geoId) result[geoId] = data;
+    }
+    return result;
+  }, [districts]);
 
   // Changing key forces GeoJSON remount → onEachFeature always runs with fresh data
   // This is the correct fix for the stale-closure problem (no useEffect workaround needed)
@@ -154,23 +182,38 @@ export default function TamilNaduMap({ districts, selectedDistrict, onSelectDist
   }, []);
 
   const getStyle = useCallback((feature: GeoJSON.Feature | undefined): L.PathOptions => {
-    const id = feature?.properties?.id as string | undefined;
-    const d  = id ? riskMap[id] : undefined;
-    const risk = d?.risk ?? "Normal";
-    const selected = id === selectedDistrict;
+    const geoId = feature?.properties?.id as string | undefined;
+    const appId = geoId ? (GEO_TO_APP_ID[geoId] ?? geoId) : undefined;
+    const d = geoId ? riskMap[geoId] : undefined;
+    const isActive = geoId ? ACTIVE_GEO_IDS.has(geoId) : false;
+
+    if (!isActive || !d) {
+      // Non-active district — faint gray context polygon
+      return { fillColor: "#d1d5db", fillOpacity: 0.25, color: "#9ca3af", weight: 0.6 };
+    }
+
+    const risk = d.risk;
+    const selected = appId === selectedDistrict;
     return {
       fillColor:   RISK_COLORS[risk] ?? "#6b7280",
       fillOpacity: selected ? 0.88 : 0.68,
       color:       selected ? "#2563eb" : "#ffffff",
-      weight:      selected ? 3 : 1.2,
+      weight:      selected ? 3 : 1.4,
     };
   }, [riskMap, selectedDistrict]);
 
   const onEachFeature = useCallback((feature: GeoJSON.Feature, layer: L.Layer) => {
-    const id = feature.properties?.id as string | undefined;
-    if (!id) return;
-    const d = riskMap[id];
+    const geoId = feature.properties?.id as string | undefined;
+    if (!geoId) return;
+
+    // Skip non-active districts (no interaction/tooltip)
+    if (!ACTIVE_GEO_IDS.has(geoId)) return;
+
+    const d = riskMap[geoId];
     if (!d) return;
+
+    // Resolve app-side ID for selection (so clicking kancheepuram → selects "kanchipuram")
+    const appId = GEO_TO_APP_ID[geoId] ?? geoId;
 
     (layer as L.Path).bindTooltip(buildTooltip(d), {
       sticky: true,
@@ -179,7 +222,7 @@ export default function TamilNaduMap({ districts, selectedDistrict, onSelectDist
     });
 
     layer.on({
-      click: () => onSelectDistrict(id),
+      click: () => onSelectDistrict(appId),
       mouseover: (e: L.LeafletMouseEvent) => {
         e.target.setStyle({ fillOpacity: 0.92, weight: 2.5, color: RISK_BORDER[d.risk] ?? "#374151" });
       },

@@ -50,9 +50,74 @@ from app.storage.outbreak_prediction_store import (
 )
 from app.routers.hospital_notices import (
     get_notification_service,
+    get_notification_store,
     NotificationItem,
     _to_item as _notif_to_item,
 )
+from app.core.disease_quarter_map import SYMPTOM_CLUSTER_QUARTER_MAP as _CLUSTER_QUARTER
+from app.core.disease_quarter_map_v2 import DISEASE_QUARTER_MAP_V2 as _DISEASE_QUARTER_V2
+from app.core.disease_quarter_map_v3 import (
+    SYMPTOM_CLUSTER_TO_QUARTER_V3 as _CLUSTER_QUARTER_V3,
+    MONTH_TO_QUARTER_V3 as _MONTH_TO_QUARTER_V3,
+)
+
+# Reverse map: Q1 → JAN_APR, Q2 → MAY_AUG, Q3 → SEPT_DEC
+# Derived from _CLUSTER_QUARTER so it stays in sync automatically.
+_QUARTER_TO_CLUSTER: dict[str, str] = {v: k for k, v in _CLUSTER_QUARTER.items()}
+
+# ---------------------------------------------------------------------------
+# SYMPTOM_CLUSTER_TO_QUARTER_V2
+# Maps the 3 seasonal symptom_cluster values used in SignalSnapshot to the
+# closest single quarter in the new 4-quarter calendar system.
+#   JAN_APR  (Jan–Apr)  → Q1  (Dec–Feb  winter / spring onset)
+#   MAY_AUG  (May–Aug)  → Q3  (May–Aug  exact match)
+#   SEPT_DEC (Sep–Dec)  → Q4  (Sep–Nov  post-monsoon wave)
+# Clusters absent from this map ("departmental", "general", etc.) produce
+# no entry and are silently excluded — existing metrics are never affected.
+# ---------------------------------------------------------------------------
+SYMPTOM_CLUSTER_TO_QUARTER_V2: dict[str, str] = {
+    "JAN_APR":  "Q1",
+    "MAY_AUG":  "Q3",
+    "SEPT_DEC": "Q4",
+}
+
+# ---------------------------------------------------------------------------
+# _filter_snaps_by_quarter_v3
+# Pure, read-only helper.  Selects snapshots by bucket_date month — the
+# authoritative date at which the disease burden was measured.
+#
+# MONTH_TO_QUARTER_V3 mapping:
+#   Dec(12), Jan(1), Feb(2)  → Q1
+#   Mar(3),  Apr(4)          → Q2
+#   May(5)..Aug(8)           → Q3
+#   Sep(9)..Nov(11)          → Q4
+#
+# symptom_cluster is intentionally NOT used as the primary selector here;
+# it is left untouched on every snapshot.
+#
+# No mutation.  No side effects.  Safe to call multiple times.
+# ---------------------------------------------------------------------------
+
+def _filter_snaps_by_quarter_v3(
+    snaps: "list[SignalSnapshot]",
+    quarter: "str | None",
+) -> "list[SignalSnapshot]":
+    """
+    Return the same snapshot list if *quarter* is None.
+
+    Otherwise return only snapshots whose ``bucket_date`` falls in the
+    v3 calendar quarter (MONTH_TO_QUARTER_V3).
+
+    This is a pure read-only function — it never mutates the store,
+    the snapshots, or any simulation primitive.  symptom_cluster is
+    never read or modified.
+    """
+    if quarter is None:
+        return snaps
+    return [
+        s for s in snaps
+        if _MONTH_TO_QUARTER_V3.get(s.bucket_date.month) == quarter
+    ]
 
 # ======================================================================
 # Module-level SignalStore singleton
@@ -176,6 +241,18 @@ router = APIRouter(
     prefix="/api/state-admin",
     tags=["State Admin"],
 )
+
+# ======================================================================
+# Operational districts — always present in every /districts response
+# even when the SignalStore has no snapshot data for them yet.
+# ======================================================================
+KNOWN_DISTRICTS: dict[str, str] = {
+    "chennai":      "Chennai",
+    "thiruvallur":  "Thiruvallur",
+    "kanchipuram":  "Kanchipuram",
+    "chengalpattu": "Chengalpattu",
+    "viluppuram":   "Viluppuram",
+}
 
 # ======================================================================
 # Risk helpers (pure, no side effects)
@@ -309,11 +386,50 @@ class DistrictSummary(BaseModel):
     erLoad:          int = Field(..., ge=0, le=100)
     icuUsage:        int = Field(..., ge=0, le=100)
     explanation:     str
+    # Additive read-only field.  Derived from snapshot symptom_cluster values.
+    # Departmental/general clusters are excluded (not in _CLUSTER_QUARTER map).
+    # Default factory guarantees a cold-start-safe zero dict.
+    quarter_breakdown: dict[str, int] = Field(
+        default_factory=lambda: {"Q1": 0, "Q2": 0, "Q3": 0},
+        description="Active cases bucketed by epidemic quarter (Q1=Jan–Apr, Q2=May–Aug, Q3=Sep–Dec)",
+    )
+    # 4-quarter classification (v2).  Uses the new epidemiological calendar:
+    #   Q1 Dec–Feb, Q2 Mar–Apr, Q3 May–Aug, Q4 Sep–Nov.
+    # Mapped via SYMPTOM_CLUSTER_TO_QUARTER_V2. Cold-start safe (all zeros).
+    quarter_breakdown_v2: dict[str, int] = Field(
+        default_factory=lambda: {"Q1": 0, "Q2": 0, "Q3": 0, "Q4": 0},
+        description="Active cases bucketed by 4-quarter epidemiological calendar (v2)",
+    )
+    # 4-quarter classification (v3).  Same calendar as v2 but mapped via
+    #   SYMPTOM_CLUSTER_TO_QUARTER_V3 (JAN_APR→Q2, MAY_AUG→Q3, SEPT_DEC→Q4).
+    # Cold-start safe (all zeros). Additive — never affects existing fields.
+    quarter_breakdown_v3: dict[str, int] = Field(
+        default_factory=lambda: {"Q1": 0, "Q2": 0, "Q3": 0, "Q4": 0},
+        description="Active cases bucketed by 4-quarter epidemiological calendar (v3)",
+    )
 
 
 class DistrictsResponse(BaseModel):
-    districts: list[DistrictSummary]
-    timestamp: str
+    districts:        list[DistrictSummary]
+    # State-wide sum of all district quarter_breakdown values.
+    # Equals {Q1:0, Q2:0, Q3:0} on cold start.
+    quarter_breakdown: dict[str, int] = Field(
+        default_factory=lambda: {"Q1": 0, "Q2": 0, "Q3": 0},
+        description="State-wide active cases bucketed by epidemic quarter",
+    )
+    # State-wide 4-quarter breakdown (v2).  Sum of all district
+    # quarter_breakdown_v2 values.  Equals all-zeros on cold start.
+    state_quarter_breakdown_v2: dict[str, int] = Field(
+        default_factory=lambda: {"Q1": 0, "Q2": 0, "Q3": 0, "Q4": 0},
+        description="State-wide active cases bucketed by 4-quarter epidemiological calendar (v2)",
+    )
+    # State-wide 4-quarter breakdown (v3).  Sum of all district
+    # quarter_breakdown_v3 values.  Equals all-zeros on cold start.
+    state_quarter_breakdown_v3: dict[str, int] = Field(
+        default_factory=lambda: {"Q1": 0, "Q2": 0, "Q3": 0, "Q4": 0},
+        description="State-wide active cases bucketed by 4-quarter epidemiological calendar (v3)",
+    )
+    timestamp:        str
 
 
 class BedCounts(BaseModel):
@@ -397,17 +513,88 @@ def _build_district_summary(
     dominant = _dominant_cluster(snaps)
     risk     = _risk_level(total_active)
 
+    # ── quarter_breakdown ─────────────────────────────────────────────────
+    # Read symptom_cluster on each snapshot and look it up in the static
+    # SYMPTOM_CLUSTER_QUARTER_MAP.  Clusters not in the map ("departmental",
+    # "general") produce no entry and are silently excluded — existing
+    # feverCases / riskLevel / erLoad / icuUsage are NOT affected.
+    qb: dict[str, int] = {"Q1": 0, "Q2": 0, "Q3": 0}
+    for s in snaps:
+        q = _CLUSTER_QUARTER.get(s.symptom_cluster)
+        if q:
+            qb[q] += s.active_cases
+
+    # 4-quarter breakdown (v2) — read-only, no effect on any existing field.
+    qb_v2: dict[str, int] = {"Q1": 0, "Q2": 0, "Q3": 0, "Q4": 0}
+    for s in snaps:
+        q_v2 = SYMPTOM_CLUSTER_TO_QUARTER_V2.get(s.symptom_cluster)
+        if q_v2:
+            qb_v2[q_v2] += s.active_cases
+
+    # 4-quarter breakdown (v3) — read-only, uses _CLUSTER_QUARTER_V3 mapping.
+    qb_v3: dict[str, int] = {"Q1": 0, "Q2": 0, "Q3": 0, "Q4": 0}
+    for s in snaps:
+        q_v3 = _CLUSTER_QUARTER_V3.get(s.symptom_cluster)
+        if q_v3:
+            qb_v3[q_v3] += s.active_cases
+
     return DistrictSummary(
-        id              = district_id,
-        name            = _district_name(district_id),
-        riskLevel       = risk,
-        confidence      = _confidence(total_active, total_critical),
-        dominantCluster = dominant,
-        activeHospitals = active_hospitals,
-        feverCases      = total_active,   # active_cases serves as the fever-proxy
-        erLoad          = _er_load(total_active),
-        icuUsage        = _icu_usage(total_active, total_critical),
-        explanation     = _explanation(district_id, dominant, risk),
+        id                   = district_id,
+        name                 = _district_name(district_id),
+        riskLevel            = risk,
+        confidence           = _confidence(total_active, total_critical),
+        dominantCluster      = dominant,
+        activeHospitals      = active_hospitals,
+        feverCases           = total_active,   # active_cases serves as the fever-proxy
+        erLoad               = _er_load(total_active),
+        icuUsage             = _icu_usage(total_active, total_critical),
+        explanation          = _explanation(district_id, dominant, risk),
+        quarter_breakdown    = qb,
+        quarter_breakdown_v2 = qb_v2,
+        quarter_breakdown_v3 = qb_v3,
+    )
+
+
+def _apply_quarter_view(
+    base: DistrictSummary,
+    district_snaps: list[SignalSnapshot],
+    quarter: str,
+) -> DistrictSummary:
+    """
+    Return a filtered projection of *base* where feverCases, riskLevel,
+    erLoad, icuUsage, confidence, and dominantCluster are recomputed using
+    ONLY the snapshots that belong to *quarter* in the v3 4-quarter calendar.
+
+    Filtering is done via _filter_snaps_by_quarter_v3 — a pure helper
+    that reads SYMPTOM_CLUSTER_TO_QUARTER_V3 and returns only the matching
+    snapshots.  No mutation, no side effects, SignalStore untouched.
+
+    quarter_breakdown, quarter_breakdown_v2, and quarter_breakdown_v3 are
+    always copied unchanged from *base* — they reflect all quarters so the
+    frontend can display the full breakdown regardless of the active filter.
+    """
+    filtered = _filter_snaps_by_quarter_v3(district_snaps, quarter)
+
+    f_active    = sum(s.active_cases   for s in filtered)
+    f_critical  = sum(s.critical_cases for s in filtered)
+    f_hospitals = len({s.hospital_id for s in filtered if s.hospital_id is not None})
+    f_dominant  = _dominant_cluster(filtered) if filtered else base.dominantCluster
+    f_risk      = _risk_level(f_active)
+
+    return DistrictSummary(
+        id                = base.id,
+        name              = base.name,
+        riskLevel         = f_risk,
+        confidence        = _confidence(f_active, f_critical),
+        dominantCluster   = f_dominant,
+        activeHospitals   = f_hospitals,
+        feverCases        = f_active,
+        erLoad            = _er_load(f_active),
+        icuUsage          = _icu_usage(f_active, f_critical),
+        explanation          = _explanation(base.id, f_dominant, f_risk),
+        quarter_breakdown    = base.quarter_breakdown,     # always full, never filtered
+        quarter_breakdown_v2 = base.quarter_breakdown_v2, # always full, never filtered
+        quarter_breakdown_v3 = base.quarter_breakdown_v3, # always full, never filtered
     )
 
 
@@ -445,19 +632,40 @@ def _build_hospital_summary(
     response_model=DistrictsResponse,
     summary="List all districts with aggregated risk metrics",
 )
-def list_districts() -> DistrictsResponse:
+def list_districts(
+    quarter: Optional[str] = Query(
+        default=None,
+        pattern="^(Q1|Q2|Q3|Q4)$",
+        description=(
+            "Filter district metrics to a single v3 epidemic quarter "
+            "(Q1=Dec\u2013Feb, Q2=Mar\u2013Apr, Q3=May\u2013Aug, Q4=Sep\u2013Nov). "
+            "Omit for unfiltered totals (existing behaviour)."
+        ),
+    ),
+) -> DistrictsResponse:
     """
     Return one risk summary per district, computed from the most
     recent bucket_date present in the SignalStore.
 
     When the store is empty (no aggregation has been run yet) an empty
     district list is returned rather than a 500 error.
+
+    When ?quarter=Q1|Q2|Q3 is supplied the feverCases / riskLevel / erLoad /
+    icuUsage for each district are recomputed from the matching season’s
+    snapshots only.  quarter_breakdown always shows all quarters regardless
+    of the filter, and the SignalStore is never modified.
     """
     all_snaps = _store.all()
     latest    = _latest_bucket(all_snaps)
 
     if latest is None:
-        return DistrictsResponse(districts=[], timestamp=_utc_now_iso())
+        # No aggregation run yet — return all known districts with zero metrics
+        # so the frontend map always shows all 5 polygons (not just mock fallback).
+        stub_summaries = [
+            _build_district_summary(did, [])
+            for did in sorted(KNOWN_DISTRICTS)
+        ]
+        return DistrictsResponse(districts=stub_summaries, timestamp=_utc_now_iso())
 
     # Only district-level snapshots (hospital_id is None)
     district_snaps = [
@@ -470,12 +678,48 @@ def list_districts() -> DistrictsResponse:
     for s in district_snaps:
         by_district.setdefault(s.district_id, []).append(s)
 
-    summaries = [
-        _build_district_summary(did, snaps)
-        for did, snaps in sorted(by_district.items())
-    ]
+    summaries = []
+    for did, snaps in sorted(by_district.items()):
+        base = _build_district_summary(did, snaps)
+        if quarter is not None:
+            # Pure view-layer projection — StorageStore untouched.
+            base = _apply_quarter_view(base, snaps, quarter)
+        summaries.append(base)
 
-    return DistrictsResponse(districts=summaries, timestamp=_utc_now_iso())
+    # Guarantee every known operational district appears in the response.
+    # Districts not yet in the SignalStore get zeroed metrics (riskLevel=normal).
+    returned_ids = {ds.id for ds in summaries}
+    for did in sorted(KNOWN_DISTRICTS):
+        if did not in returned_ids:
+            summaries.append(_build_district_summary(did, []))
+    summaries.sort(key=lambda ds: ds.id)
+
+    # State-wide aggregate — O(districts × 3), negligible cost.
+    # Always sums the full quarter_breakdown (never the filtered scalars).
+    state_qb: dict[str, int] = {"Q1": 0, "Q2": 0, "Q3": 0}
+    for ds in summaries:
+        for q, v in ds.quarter_breakdown.items():
+            state_qb[q] += v
+
+    # State-wide 4-quarter aggregate (v2) — same pattern, independent accumulator.
+    state_qb_v2: dict[str, int] = {"Q1": 0, "Q2": 0, "Q3": 0, "Q4": 0}
+    for ds in summaries:
+        for q, v in ds.quarter_breakdown_v2.items():
+            state_qb_v2[q] += v
+
+    # State-wide 4-quarter aggregate (v3) — independent accumulator.
+    state_qb_v3: dict[str, int] = {"Q1": 0, "Q2": 0, "Q3": 0, "Q4": 0}
+    for ds in summaries:
+        for q, v in ds.quarter_breakdown_v3.items():
+            state_qb_v3[q] += v
+
+    return DistrictsResponse(
+        districts=summaries,
+        quarter_breakdown=state_qb,
+        state_quarter_breakdown_v2=state_qb_v2,
+        state_quarter_breakdown_v3=state_qb_v3,
+        timestamp=_utc_now_iso(),
+    )
 
 
 @router.get(
@@ -627,6 +871,7 @@ class SimulationStateResponse(BaseModel):
     current_simulated_time: str  # ISO 8601 datetime
     speed_multiplier:      float
     current_season:        str   # "JAN_APR" | "MAY_AUG" | "SEPT_DEC"
+    current_quarter:       str   # "Q1" | "Q2" | "Q3" | "Q4"
     is_running:            bool
     is_paused:             bool
     is_stopped:            bool
@@ -637,25 +882,54 @@ class SimulationControlRequest(BaseModel):
     Body for POST /simulation/control.
 
     action : one of START | PAUSE | RESUME | STOP | SET_SPEED | SET_SEASON
+             | SET_TIME | SET_QUARTER
     speed  : required when action == SET_SPEED (must be > 0)
     season : required when action == SET_SEASON
              accepted values: JAN_APR | MAY_AUG | SEPT_DEC
+    quarter: required when action == SET_QUARTER
+             accepted values: Q1 | Q2 | Q3
+             Q1 → JAN_APR, Q2 → MAY_AUG, Q3 → SEPT_DEC
+             Stops simulation, clears all intelligence stores, resets
+             simulated time to the quarter's start date.
     """
 
     action: str = Field(
         ...,
-        pattern="^(START|PAUSE|RESUME|STOP|SET_SPEED|SET_SEASON)$",
+        pattern="^(START|PAUSE|RESUME|STOP|SET_SPEED|SET_SEASON|SET_TIME|SET_QUARTER)$",
     )
-    speed:  Optional[float] = Field(default=None, gt=0)
-    season: Optional[str]   = Field(
+    speed:          Optional[float] = Field(default=None, gt=0)
+    season:         Optional[str]   = Field(
         default=None,
         pattern="^(JAN_APR|MAY_AUG|SEPT_DEC)$",
+    )
+    simulated_time: Optional[str]   = Field(
+        default=None,
+        description="ISO-8601 datetime string required for SET_TIME action.",
+    )
+    quarter:        Optional[str]   = Field(
+        default=None,
+        pattern="^(Q1|Q2|Q3|Q4)$",
+        description="Quarter identifier required for SET_QUARTER action.",
     )
 
 
 # ======================================================================
 # Simulation control — helpers
 # ======================================================================
+
+_SEASON_TO_QUARTER: dict[Season, str] = {
+    Season.JAN_APR:  "Q1",   # Jan–Feb → Q1 (Dec–Feb); Mar–Apr → Q2 but Jan is dominant start
+    Season.MAY_AUG:  "Q3",   # May–Aug exact match
+    Season.SEPT_DEC: "Q4",   # Sep–Nov dominant; Dec belongs to Q1
+}
+
+_QUARTER_TO_SEASON: dict[str, Season] = {
+    "Q1": Season.JAN_APR,   # Dec–Feb → jump to Jan 1
+    "Q2": Season.JAN_APR,   # Mar–Apr → still within JAN_APR range
+    "Q3": Season.MAY_AUG,   # May–Aug exact match
+    "Q4": Season.SEPT_DEC,  # Sep–Nov → jump to Sep 1
+}
+
 
 def _context_to_response(ctx: SimulationContext) -> SimulationStateResponse:
     """Serialise a SimulationContext into the API response schema."""
@@ -664,6 +938,7 @@ def _context_to_response(ctx: SimulationContext) -> SimulationStateResponse:
         current_simulated_time= ctx.current_simulated_time.isoformat(),
         speed_multiplier      = ctx.speed_multiplier,
         current_season        = ctx.current_season.value,
+        current_quarter       = _SEASON_TO_QUARTER[ctx.current_season],
         is_running            = ctx.is_running(),
         is_paused             = ctx.is_paused(),
         is_stopped            = ctx.is_stopped(),
@@ -766,6 +1041,49 @@ def simulation_control(
                        "Valid values: JAN_APR, MAY_AUG, SEPT_DEC.",
             )
         ctx.set_season(season_enum)
+
+    elif action == "SET_TIME":
+        if body.simulated_time is None:
+            raise HTTPException(
+                status_code=422,
+                detail="'simulated_time' (ISO-8601) is required for SET_TIME action.",
+            )
+        try:
+            # Python 3.10's fromisoformat() cannot parse the 'Z' UTC suffix that
+            # JavaScript's Date.toISOString() always produces.  Normalise to
+            # '+00:00' before parsing so both Python 3.10 and 3.11+ are handled.
+            _raw = body.simulated_time
+            if _raw.endswith("Z"):
+                _raw = _raw[:-1] + "+00:00"
+            parsed = datetime.fromisoformat(_raw)
+        except ValueError:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Cannot parse simulated_time '{body.simulated_time}' as ISO-8601.",
+            )
+        ctx.current_simulated_time = parsed
+        ctx.sync_season()  # keep current_season consistent with the new date
+
+    elif action == "SET_QUARTER":
+        if body.quarter is None:
+            raise HTTPException(
+                status_code=422,
+                detail="'quarter' (Q1 | Q2 | Q3 | Q4) is required for SET_QUARTER action.",
+            )
+
+        # 1. Stop the simulation unconditionally
+        ctx.state = SimulationState.STOPPED
+
+        # 2. Resolve target season & jump simulated time (year preserved)
+        target_season = _QUARTER_TO_SEASON[body.quarter]
+        speed = ctx.speed_multiplier          # preserve speed across reset
+        ctx.set_season(target_season)         # updates time + season atomically
+        ctx.speed_multiplier = speed          # restore (set_season doesn't touch it)
+
+        # 3. Clear all intelligence stores — no aggregation, no ML, no alerts
+        _store.clear()
+        _prediction_store.clear()
+        get_notification_store().clear()
 
     return _context_to_response(get_context())
 
@@ -1051,9 +1369,54 @@ def create_alert(body: CreateAlertRequest) -> CreateAlertResponse:
     )
 
 
-# ======================================================================
-# Aggregation trigger — schema
-# ======================================================================
+class BroadcastAlertResponse(BaseModel):
+    """Confirmation that an alert was re-pushed to connected SSE clients."""
+    id:          str
+    district_id: Optional[str]
+    pushed:      bool
+    message:     str
+
+
+@router.post(
+    "/alerts/{alert_id}/broadcast",
+    response_model=BroadcastAlertResponse,
+    status_code=200,
+    summary="Re-broadcast an existing alert to all connected district SSE clients",
+)
+def broadcast_alert(alert_id: str) -> BroadcastAlertResponse:
+    """
+    Retrieve the stored notification with alert_id and immediately push
+    it to every hospital SSE client subscribed to that district.
+
+    Use this to explicitly send an auto-generated [AUTO] alert to the
+    hospitals in the affected district so it appears in their dashboard
+    within milliseconds — no polling delay.
+
+    Returns 404 if the alert_id does not exist.
+    """
+    from app.storage.notification_store import get_broadcaster
+    store = get_notification_store()
+    notif = store.get(alert_id)
+    if notif is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Alert '{alert_id}' not found.",
+        )
+    broadcaster = get_broadcaster()
+    broadcaster.push(notif)
+    return BroadcastAlertResponse(
+        id          = alert_id,
+        district_id = notif.scope_id,
+        pushed      = True,
+        message     = (
+            f"Alert broadcast to district '{notif.scope_id}'."
+            if notif.scope_id
+            else "Alert broadcast to all hospitals."
+        ),
+    )
+
+
+
 
 class AggregateResponse(BaseModel):
     """
@@ -1159,7 +1522,16 @@ class RunPredictionsResponse(BaseModel):
     status_code=200,
     summary="Trigger manual ML prediction run across all districts",
 )
-def trigger_predictions() -> RunPredictionsResponse:
+def trigger_predictions(
+    quarter: Optional[str] = Query(
+        default=None,
+        pattern="^(Q1|Q2|Q3|Q4)$",
+        description=(
+            "Restrict ML input to snapshots belonging to this v3 quarter. "
+            "When omitted all snapshots are used (original behaviour)."
+        ),
+    ),
+) -> RunPredictionsResponse:
     """
     Run outbreak predictions for every district that has aggregated signal
     data, using the current simulated time as the reference point.
@@ -1206,7 +1578,7 @@ def trigger_predictions() -> RunPredictionsResponse:
         predict_fn        = _active_predict_fn,
     )
 
-    predictions = svc.run_all(sim_time)
+    predictions = svc.run_all(sim_time, quarter=quarter)
 
     return RunPredictionsResponse(
         run_at                = sim_time.isoformat(),

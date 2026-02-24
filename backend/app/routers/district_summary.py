@@ -14,6 +14,25 @@ Response format:
 
 DO NOT return raw disease_cases rows.
 DO NOT expose Supabase credentials or internal IDs.
+
+PERSISTENCE ROLE (display / inspection only)
+---------------------------------------------
+- This endpoint surfaces data that the disease_generator background task
+  wrote to Supabase.  It is a *display* endpoint, not a control path.
+- No ML prediction, signal aggregation, or simulation result depends on
+  this endpoint or on the disease_cases table.
+- If Supabase is unavailable the try/except block converts the exception
+  into HTTP 500.  The rest of the API (State Admin, hospital, patient
+  endpoints) continues operating normally — in-memory stores are not
+  affected.
+
+KNOWN LIMITATION — sync I/O in async request handler
+------------------------------------------------------
+- get_supabase() and .execute() are synchronous, so this handler stalls
+  the asyncio event loop for each Supabase round-trip.  All other async
+  handlers are unaffected for the duration of prior-queued tasks;
+  sustained high traffic to this endpoint may introduce latency.
+  Migrate to acreate_client() + async handler to eliminate.
 """
 
 from datetime import datetime, timedelta, timezone

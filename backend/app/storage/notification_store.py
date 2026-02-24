@@ -17,6 +17,8 @@ Design constraints
 
 from __future__ import annotations
 
+import asyncio
+import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -130,8 +132,11 @@ class NotificationStore:
         Upsert semantics: if a notification with the same id already
         exists it is fully replaced.  Callers creating new notifications
         should use make_id() to guarantee uniqueness.
+
+        Also pushes the notification to any connected SSE subscribers.
         """
         self._store[notification.id] = notification
+        _broadcaster.push(notification)
 
     def mark_read(self, notification_id: str) -> bool:
         """
@@ -203,3 +208,107 @@ class NotificationStore:
     def __repr__(self) -> str:
         return f"NotificationStore(count={len(self._store)})"
 
+
+# ======================================================================
+# Real-time broadcaster
+# Allows SSE endpoints to receive notifications the instant they are
+# written to the store — no polling needed.
+# ======================================================================
+
+class NotificationBroadcaster:
+    """
+    Thread-safe SSE push broadcaster.
+
+    Maintains a dict of subscriber asyncio.Queue objects keyed by
+    district_id (lower-case).  A special key "*" matches all districts.
+
+    push() is safe to call from both sync code (FastAPI sync route
+    handlers / background threads) and async coroutines.
+    """
+
+    def __init__(self) -> None:
+        self._lock: threading.Lock = threading.Lock()
+        # district_id (lower) → list of subscriber queues
+        self._subs: dict[str, list[asyncio.Queue]] = {}
+        # event loop — captured when the first SSE client subscribes
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+
+    # ----------------------------------------------------------------
+    # Loop registration — called from the async SSE endpoint
+    # ----------------------------------------------------------------
+
+    def register_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Store the running event loop so push() can use call_soon_threadsafe."""
+        if self._loop is None:
+            self._loop = loop
+
+    # ----------------------------------------------------------------
+    # Subscription management
+    # ----------------------------------------------------------------
+
+    def subscribe(self, district_id: str) -> "asyncio.Queue[Notification]":
+        """
+        Register a new subscriber for district_id.
+
+        Pass "*" to receive all notifications regardless of scope.
+        Returns the asyncio.Queue that will receive Notification objects.
+        """
+        q: asyncio.Queue = asyncio.Queue()
+        key = district_id.lower()
+        with self._lock:
+            self._subs.setdefault(key, []).append(q)
+        return q
+
+    def unsubscribe(self, district_id: str, q: "asyncio.Queue[Notification]") -> None:
+        """Remove a subscriber queue (called when SSE client disconnects)."""
+        key = district_id.lower()
+        with self._lock:
+            lst = self._subs.get(key, [])
+            if q in lst:
+                lst.remove(q)
+
+    # ----------------------------------------------------------------
+    # Push
+    # ----------------------------------------------------------------
+
+    def push(self, notification: "Notification") -> None:
+        """
+        Deliver a notification to all matching subscriber queues.
+
+        - DISTRICT-scoped → push to queues for that district_id + wildcard "*".
+        - STATE-scoped     → push to all queues.
+        - HOSPITAL-scoped  → push to wildcard "*" only (hospitals listen via "*").
+
+        Safe to call from sync or async context.
+        """
+        if not self._loop:
+            return  # no SSE clients connected yet
+
+        with self._lock:
+            targets: list[asyncio.Queue] = []
+            scope = notification.scope_type
+            sid   = (notification.scope_id or "").lower()
+
+            if scope == "STATE":
+                for lst in self._subs.values():
+                    targets.extend(lst)
+            elif scope == "DISTRICT" and sid:
+                targets.extend(self._subs.get(sid, []))
+                targets.extend(self._subs.get("*", []))
+            else:
+                targets.extend(self._subs.get("*", []))
+
+        for q in targets:
+            try:
+                self._loop.call_soon_threadsafe(q.put_nowait, notification)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+# Module-level singleton — imported by hospital_notices.py and state_admin.py.
+_broadcaster: NotificationBroadcaster = NotificationBroadcaster()
+
+
+def get_broadcaster() -> NotificationBroadcaster:
+    """Return the module-level NotificationBroadcaster singleton."""
+    return _broadcaster

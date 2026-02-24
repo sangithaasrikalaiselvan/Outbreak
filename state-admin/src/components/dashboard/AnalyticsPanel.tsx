@@ -1,9 +1,19 @@
 import { DistrictData, ClimateData, RiskLevel } from "@/data/mockData";
 import { Thermometer, Droplets, CloudRain } from "lucide-react";
 
+type QuarterLabel = "Q1" | "Q2" | "Q3" | "Q4";
+
+const QUARTER_LABEL: Record<QuarterLabel, string> = {
+  Q1: "Dec\u2013Feb",
+  Q2: "Mar\u2013Apr",
+  Q3: "May\u2013Aug",
+  Q4: "Sep\u2013Nov",
+};
+
 interface AnalyticsPanelProps {
   district: DistrictData | null;
   climate: ClimateData;
+  selectedQuarter?: QuarterLabel | null;
 }
 
 const riskBadgeClass: Record<RiskLevel, string> = {
@@ -30,7 +40,7 @@ function ProgressBar({ label, value, color }: { label: string; value: number; co
   );
 }
 
-export default function AnalyticsPanel({ district, climate }: AnalyticsPanelProps) {
+export default function AnalyticsPanel({ district, climate, selectedQuarter = null }: AnalyticsPanelProps) {
   const d = district;
 
   return (
@@ -56,6 +66,17 @@ export default function AnalyticsPanel({ district, climate }: AnalyticsPanelProp
         <span className="section-title">Contributing Signals</span>
         {d ? (
           <div className="mt-3 space-y-3">
+            {/* Phase 4 — quarter-specific case count (additive, shown only when a quarter is active) */}
+            {selectedQuarter && (
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">
+                  Quarter Cases ({QUARTER_LABEL[selectedQuarter]})
+                </span>
+                <span className="mono-text font-semibold text-primary">
+                  {d.quarter_breakdown_v3?.[selectedQuarter] ?? 0}
+                </span>
+              </div>
+            )}
             <ProgressBar label="Fever Cases ↑" value={d.feverCases} color="hsl(0, 80%, 55%)" />
             <ProgressBar label="ER Load ↑" value={d.erLoad} color="hsl(28, 90%, 55%)" />
             <ProgressBar label="ICU Usage ↑" value={d.icuUsage} color="hsl(48, 90%, 55%)" />

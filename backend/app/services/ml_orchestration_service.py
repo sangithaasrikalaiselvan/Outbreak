@@ -33,6 +33,7 @@ Design constraints
 
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timezone
 from typing import Any, Callable, Optional, Protocol, TypedDict
 
@@ -41,6 +42,53 @@ from app.storage.outbreak_prediction_store import (
     OutbreakPrediction,
     OutbreakPredictionStore,
 )
+from app.core.disease_quarter_map_v3 import (
+    SYMPTOM_CLUSTER_TO_QUARTER_V3 as _CLUSTER_Q_V3,
+    MONTH_TO_QUARTER_V3 as _MONTH_TO_QUARTER_V3,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _filter_snaps_by_quarter_v3(
+    snaps: list[SignalSnapshot],
+    quarter: str | None,
+) -> list[SignalSnapshot]:
+    """
+    Pure, read-only helper.  Returns *snaps* unchanged when *quarter* is None.
+
+    Otherwise returns only the snapshots whose ``bucket_date`` month falls
+    in the requested v3 quarter (MONTH_TO_QUARTER_V3):
+      Q1 = Dec–Feb, Q2 = Mar–Apr, Q3 = May–Aug, Q4 = Sep–Nov.
+
+    This is the same rule as state_admin._filter_snaps_by_quarter_v3 so
+    ML predictions and heatmap intensities are always driven by the same
+    date-based universe of snapshots.
+
+    No mutation.  No side effects.  Safe to call with an empty list.
+    """
+    if quarter is None:
+        return snaps
+    return [s for s in snaps if _MONTH_TO_QUARTER_V3.get(s.bucket_date.month) == quarter]
+
+
+def _season_quarter_from_date(dt: datetime) -> tuple[str, str]:
+    """
+    Derive (season_key, quarter_label) from a simulated datetime.
+
+    Uses the same month boundaries as SeasonManager so observations are
+    consistent with SimulationContext.current_season — without importing
+    the simulation module (keeps this service dependency-free).
+
+    Returns one of:
+        ('JAN_APR', 'Q1') | ('MAY_AUG', 'Q2') | ('SEPT_DEC', 'Q3')
+    """
+    m = dt.month
+    if 1 <= m <= 4:
+        return "JAN_APR", "Q1"
+    if 5 <= m <= 8:
+        return "MAY_AUG", "Q2"
+    return "SEPT_DEC", "Q3"
 
 
 # ======================================================================
@@ -139,39 +187,28 @@ class MLOrchestrationService:
         self,
         district_id: str,
         current_simulated_time: datetime,
+        quarter: str | None = None,
     ) -> Optional[OutbreakPrediction]:
         """
         Run the ML pipeline for a single district and persist the result.
 
-        Queries the SignalStore for all district-level (hospital_id=None)
-        snapshots belonging to ``district_id``, converts them to
-        MLSignalInput records, calls predict_outbreak, and upserts the
-        resulting OutbreakPrediction.
+        When *quarter* is provided (e.g. "Q2", "Q3", "Q4") the ML input is
+        restricted to snapshots that belong to that quarter in the v3 calendar.
+        When *quarter* is None (default) all district-level snapshots are used
+        — identical to the original behaviour.
 
-        Parameters
-        ----------
-        district_id
-            The district to generate a prediction for.
-        current_simulated_time
-            The simulation's "now", used as the time_bucket anchor when
-            no snapshot bucket dates are available.
-
-        Returns
-        -------
-        OutbreakPrediction
-            The newly produced prediction (also persisted to the store).
-        None
-            If the SignalStore has no snapshots for the district, nothing
-            is persisted and None is returned.
-
-        Raises
-        ------
-        ValueError
-            If predict_fn returns a result that is missing the required
-            ``outbreak_risk`` or ``confidence`` keys.
+        No mutation of the SignalStore, SimulationContext, or ML math.
         """
         snapshots = self._district_level_snapshots(district_id)
         if not snapshots:
+            return None
+
+        # Quarter filter (Phase 3) — pure, read-only; no effect when quarter=None
+        snapshots = _filter_snaps_by_quarter_v3(snapshots, quarter)
+        if not snapshots:
+            # Selected quarter has zero disease burden for this district.
+            # Return None (no prediction written) rather than calling the ML
+            # function with an empty input list.
             return None
 
         inputs      = self._prepare_inputs(snapshots)
@@ -185,25 +222,18 @@ class MLOrchestrationService:
     def run_all(
         self,
         current_simulated_time: datetime,
+        quarter: str | None = None,
     ) -> list[OutbreakPrediction]:
         """
         Run the ML pipeline for every district that has signal data and
         persist all results.
 
-        Iterates over every distinct district_id found in the SignalStore,
-        calls run_for_district() for each, and collects the non-None
-        results.
+        When *quarter* is provided the ML input for every district is
+        restricted to that quarter's snapshots via run_for_district.
+        When *quarter* is None (default) all snapshots are used —
+        identical to the original behaviour.
 
-        Parameters
-        ----------
-        current_simulated_time
-            The simulation's "now".  Passed through to run_for_district().
-
-        Returns
-        -------
-        list[OutbreakPrediction]
-            One prediction per district that had usable signal data,
-            sorted by district_id for deterministic ordering.
+        No mutation of the SignalStore, SimulationContext, or ML math.
         """
         # Collect distinct district IDs from district-level snapshots only
         district_ids = sorted({
@@ -212,9 +242,22 @@ class MLOrchestrationService:
             if s.hospital_id is None
         })
 
+        # Observability — log season/quarter once per predictions run at DEBUG.
+        # Derived from current_simulated_time so it tracks SET_QUARTER resets.
+        # No control flow depends on this computation.
+        _season, _quarter = _season_quarter_from_date(current_simulated_time)
+        logger.debug(
+            "[ML:run_all] sim_time=%s season=%s quarter=%s filter_quarter=%s districts=%d",
+            current_simulated_time.date().isoformat(),
+            _season,
+            _quarter,
+            quarter,
+            len(district_ids),
+        )
+
         predictions: list[OutbreakPrediction] = []
         for district_id in district_ids:
-            result = self.run_for_district(district_id, current_simulated_time)
+            result = self.run_for_district(district_id, current_simulated_time, quarter=quarter)
             if result is not None:
                 predictions.append(result)
 

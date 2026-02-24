@@ -1,9 +1,17 @@
 import { Play, Pause, RotateCcw } from "lucide-react";
-import { seasons } from "@/data/mockData";
+
+type QuarterLabel = "Q1" | "Q2" | "Q3" | "Q4";
+
+const QUARTER_BUTTONS: { label: string; quarter: QuarterLabel }[] = [
+  { label: "Dec\u2013Feb", quarter: "Q1" },
+  { label: "Mar\u2013Apr", quarter: "Q2" },
+  { label: "May\u2013Aug", quarter: "Q3" },
+  { label: "Sep\u2013Nov", quarter: "Q4" },
+];
 
 interface TopControlBarProps {
-  activeSeason: number;
-  onSeasonChange: (index: number) => void;
+  selectedQuarter: QuarterLabel | null;
+  onQuarterChange: (q: QuarterLabel) => void;
   isPlaying: boolean;
   onPlay: () => void;
   onPause: () => void;
@@ -12,7 +20,7 @@ interface TopControlBarProps {
 }
 
 export default function TopControlBar({
-  activeSeason, onSeasonChange, isPlaying, onPlay, onPause, onReset, currentDate,
+  selectedQuarter, onQuarterChange, isPlaying, onPlay, onPause, onReset, currentDate,
 }: TopControlBarProps) {
   const dateStr = currentDate.toLocaleDateString("en-GB", {
     day: "2-digit", month: "short", year: "numeric",
@@ -20,17 +28,17 @@ export default function TopControlBar({
 
   return (
     <div className="glass-card px-6 py-3 flex items-center justify-between gap-6 flex-wrap">
-      {/* Season Selector */}
+      {/* Quarter Selector */}
       <div className="flex items-center gap-3">
-        <span className="section-title">Season</span>
+        <span className="section-title">Quarter</span>
         <div className="flex gap-2">
-          {seasons.map((s, i) => (
+          {QUARTER_BUTTONS.map(({ label, quarter }) => (
             <button
-              key={s.months}
-              onClick={() => onSeasonChange(i)}
-              className={i === activeSeason ? "control-button-active" : "control-button"}
+              key={quarter}
+              onClick={() => onQuarterChange(quarter)}
+              className={quarter === selectedQuarter ? "control-button-active" : "control-button"}
             >
-              {s.label}
+              {label}
             </button>
           ))}
         </div>

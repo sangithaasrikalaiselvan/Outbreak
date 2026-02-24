@@ -16,11 +16,54 @@ from app.services.explainability_service import generate_explanation
 from app.domain.hospital_context import get_random_hospital, get_hospital_random
 
 
-# Seasonal disease mapping
+# Seasonal disease mapping — order must match SEASONAL_DISEASE_WEIGHTS below
 SEASONAL_DISEASES = {
-    "JAN_APR": ["dengue", "influenza", "viral_fever", "chikungunya", "typhoid"],
-    "MAY_AUG": ["heatstroke", "food_poisoning", "gastroenteritis", "viral_fever", "dehydration"],
+    "JAN_APR":  ["dengue", "influenza", "viral_fever", "chikungunya", "typhoid"],
+    "MAY_AUG":  ["heatstroke", "food_poisoning", "gastroenteritis", "viral_fever", "dehydration"],
     "SEPT_DEC": ["influenza", "pneumonia", "respiratory_infection", "dengue", "viral_fever"]
+}
+
+# Weighted disease selection per season (must align index-for-index with SEASONAL_DISEASES).
+# Weights reflect Tamil Nadu epidemiological burden per quarter:
+#   JAN_APR  — post-winter rains: vector-borne diseases (dengue, chikungunya) peak
+#   MAY_AUG  — extreme heat: heat illness and water/food-contamination dominate
+#   SEPT_DEC — monsoon + cooling: respiratory surge + dengue second wave
+SEASONAL_DISEASE_WEIGHTS = {
+    "JAN_APR":  [0.30, 0.25, 0.20, 0.15, 0.10],
+    "MAY_AUG":  [0.30, 0.25, 0.20, 0.15, 0.10],
+    "SEPT_DEC": [0.30, 0.25, 0.20, 0.15, 0.10],
+}
+
+# Severity profile per season: (HIGH_cutoff, MEDIUM_cutoff) cumulative probability.
+# A fresh RNG roll determines which tier governs the patient's vitals:
+#   roll < HIGH_cutoff            → HIGH severity vitals
+#   HIGH_cutoff ≤ roll < MED_cutoff → MEDIUM severity vitals
+#   else                           → LOW severity vitals
+#
+#   JAN_APR  — 20 % HIGH, 50 % MEDIUM, 30 % LOW  (vector-borne causes critical cases)
+#   MAY_AUG  — 35 % HIGH, 45 % MEDIUM, 20 % LOW  (heatstroke/dehydration worst burden)
+#   SEPT_DEC — 25 % HIGH, 45 % MEDIUM, 30 % LOW  (respiratory serious but less acutely lethal)
+SEASONAL_SEVERITY_PROFILE = {
+    "JAN_APR":  (0.20, 0.70),
+    "MAY_AUG":  (0.35, 0.80),
+    "SEPT_DEC": (0.25, 0.70),
+}
+
+# Per-(season, severity_tier) vitals ranges: (temp_lo, temp_hi, hr_lo, hr_hi).
+# Temperatures and heart rates are tuned to each season's dominant pathophysiology:
+#   JAN_APR HIGH  — high dengue/chikungunya fever spikes
+#   MAY_AUG HIGH  — hyperthermia and severe dehydration push HR to 150
+#   SEPT_DEC HIGH — bacterial pneumonia fever + respiratory tachycardia
+SEASONAL_VITALS = {
+    ("JAN_APR",  "HIGH"):   (39.0, 41.0, 100, 145),
+    ("JAN_APR",  "MEDIUM"): (38.0, 39.5,  85, 120),
+    ("JAN_APR",  "LOW"):    (37.0, 38.5,  65, 100),
+    ("MAY_AUG",  "HIGH"):   (39.5, 41.5, 110, 150),
+    ("MAY_AUG",  "MEDIUM"): (38.5, 40.0,  90, 130),
+    ("MAY_AUG",  "LOW"):    (37.5, 39.0,  70, 105),
+    ("SEPT_DEC", "HIGH"):   (38.5, 40.5,  95, 135),
+    ("SEPT_DEC", "MEDIUM"): (37.5, 39.0,  80, 115),
+    ("SEPT_DEC", "LOW"):    (36.5, 38.0,  60,  95),
 }
 
 # Disease-specific symptom patterns
@@ -39,14 +82,22 @@ DISEASE_SYMPTOMS = {
 }
 
 
-def get_current_season() -> str:
-    """Determine current season based on month."""
-    month = datetime.now().month
-    if 1 <= month <= 4:
-        return "JAN_APR"
-    elif 5 <= month <= 8:
-        return "MAY_AUG"
-    else:
+def _get_sim_season() -> str:
+    """
+    Return the current season key from SimulationContext.
+    Falls back to wall-clock month only if the context is not yet initialised
+    (e.g. during unit tests that don't boot the full app).
+    Always returns one of: 'JAN_APR' | 'MAY_AUG' | 'SEPT_DEC'.
+    """
+    try:
+        from app.simulation.simulation_context import get_context  # deferred — no circular import
+        return get_context().current_season.value
+    except Exception:
+        month = datetime.now().month
+        if 1 <= month <= 4:
+            return "JAN_APR"
+        elif 5 <= month <= 8:
+            return "MAY_AUG"
         return "SEPT_DEC"
 
 
@@ -95,58 +146,65 @@ def generate_synthetic_patient_input() -> Dict:
 
 def generate_widespread_disease_patient(rng: random.Random) -> Dict:
     """
-    Generate patient data for widespread seasonal disease.
+    Generate patient data for a widespread seasonal disease.
+
     Uses the passed-in hospital-specific RNG instance.
-    Returns dict with disease-specific symptoms and disease_name.
-    
+    Season is read from SimulationContext so SET_QUARTER resets are
+    immediately reflected in all new patients — no restart needed.
+
     IMPORTANT: rng must be the same instance created once in the caller.
     Do NOT call get_hospital_random() here.
     """
-    # Determine current season and select disease
-    season = get_current_season()
-    disease = rng.choice(SEASONAL_DISEASES[season])
-    
-    # Get disease-specific symptoms
+    # Read season from SimulationContext — respects SET_QUARTER resets
+    season = _get_sim_season()
+
+    # Weighted disease selection — dominant diseases drawn more frequently
+    diseases = SEASONAL_DISEASES[season]
+    weights  = SEASONAL_DISEASE_WEIGHTS[season]
+    disease  = rng.choices(diseases, weights=weights, k=1)[0]
+
+    # Symptom set from disease-specific table
     available_symptoms = DISEASE_SYMPTOMS[disease]
     num_symptoms = rng.randint(3, len(available_symptoms))
     symptoms = rng.sample(available_symptoms, k=num_symptoms)
-    
-    # Generate demographics
+
+    # Demographics
     genders = ["Male", "Female", "Other"]
-    age = rng.randint(18, 85)
+    age    = rng.randint(18, 85)
     gender = rng.choice(genders)
-    
-    # Generate vitals (skewed toward moderate/high severity)
-    # Higher temperature for fever-related diseases
-    if "fever" in disease.lower() or disease in ["dengue", "chikungunya", "typhoid", "influenza"]:
-        temperature = round(rng.uniform(38.0, 40.5), 1)
+
+    # Determine severity tier for this patient via seasonal probability profile
+    high_cut, med_cut = SEASONAL_SEVERITY_PROFILE[season]
+    severity_roll = rng.random()
+    if severity_roll < high_cut:
+        tier = "HIGH"
+    elif severity_roll < med_cut:
+        tier = "MEDIUM"
     else:
-        temperature = round(rng.uniform(37.0, 39.0), 1)
-    
-    # Higher heart rate for severe conditions
-    if disease in ["heatstroke", "dehydration", "dengue", "chikungunya"]:
-        heart_rate = rng.randint(90, 140)
-    else:
-        heart_rate = rng.randint(70, 120)
-    
-    # Blood pressure variations
+        tier = "LOW"
+
+    # Vitals drawn from season+tier-specific ranges
+    t_lo, t_hi, hr_lo, hr_hi = SEASONAL_VITALS[(season, tier)]
+    temperature = round(rng.uniform(t_lo, t_hi), 1)
+    heart_rate  = rng.randint(hr_lo, hr_hi)
+
     blood_pressure_options = ["120/80", "130/85", "140/90", "110/70", "100/65"]
     blood_pressure = rng.choice(blood_pressure_options)
-    
-    # Pre-existing conditions
+
     pre_conditions = ["Hypertension", "Diabetes", "Asthma", None, None]
-    pre_existing = rng.choice(pre_conditions)
-    
+    pre_existing   = rng.choice(pre_conditions)
+
     return {
-        "age": age,
-        "gender": gender,
-        "symptoms": symptoms,
-        "bloodPressure": blood_pressure,
-        "heartRate": heart_rate,
-        "temperature": temperature,
+        "age":                  age,
+        "gender":               gender,
+        "symptoms":             symptoms,
+        "bloodPressure":        blood_pressure,
+        "heartRate":            heart_rate,
+        "temperature":          temperature,
         "preExistingConditions": [pre_existing] if pre_existing else [],
-        "disease_name": disease,
-        "symptom_cluster": season
+        "disease_name":         disease,
+        # symptom_cluster = season key — aggregation buckets patients by this
+        "symptom_cluster":      season,
     }
 
 

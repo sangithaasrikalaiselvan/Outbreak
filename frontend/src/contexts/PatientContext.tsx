@@ -60,9 +60,9 @@ export type PatientStatus = "processing" | "active" | "discharging" | "discharge
 export type PatientStatuses = Record<string, PatientStatus>; // patientId -> status
 
 // Simulation cap
-// REVIEWER NOTE: Cap prevents browser performance degradation during demo.
-// Synthetic patients auto-discharge after 25s (after LLM processing), freeing capacity continuously.
-// Discharged synthetic patients are cleaned up from the array to prevent memory bloat.
+// REVIEWER NOTE: Cap lets the census grow to 350 active patients so the ML pipeline
+// has enough signal density to identify outbreak patterns across districts.
+// Patients stay for ~5 minutes (extended from 27s) before auto-discharging.
 const MAX_SIMULATED_PATIENTS = 350;
 
 // DEMO GUARD: Debounce interval to prevent rapid-fire actions during demo
@@ -547,12 +547,13 @@ export const PatientProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     // REVIEWER NOTE: Discharge countdown ONLY starts after LLM API explanation is ready.
-    // LLM processing delay: 2s (simulates API call for risk explanation)
-    // Discharge timer: 25s (starts after LLM ready)
-    // Discharging state: final 4s before discharge
-    const llmProcessingDelay = 2000; // 2s for LLM API
-    const totalDuration = 25000; // 25s discharge timer (after LLM ready)
-    const dischargingDelay = totalDuration - 4000; // 21s before discharging state
+    // LLM processing delay: 500ms (brief visual feedback)
+    // Discharge timer: 5 min (300 000 ms) — extended so patients accumulate to fill
+    //   the 350-patient census, giving the ML pipeline enough signal density.
+    // Discharging state: final 10s before discharge
+    const llmProcessingDelay = 500;    // 500ms visual processing state
+    const totalDuration = 300_000;     // 5 minutes in hospital
+    const dischargingDelay = totalDuration - 10_000; // show 'discharging' 10s before exit
 
     // LLM processing timer - countdown only starts after this completes
     const llmTimer = setTimeout(() => {

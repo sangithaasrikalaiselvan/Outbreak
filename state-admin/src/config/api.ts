@@ -112,10 +112,12 @@ export const STATE_ADMIN_ENDPOINTS = {
 
   // Alerts
   alerts: `${API_BASE_URL}/api/state-admin/alerts`,
+  broadcastAlert: (id: string) => `${API_BASE_URL}/api/state-admin/alerts/${id}/broadcast`,
 
   // Hospital notices (read by hospitals)
   hospitalNotices: `${API_BASE_URL}/api/hospital-notices`,
   markNoticeRead: (id: string) => `${API_BASE_URL}/api/hospital-notices/${id}/read`,
+  noticesStream: (districtId: string) => `${API_BASE_URL}/api/hospital-notices/stream?district_id=${encodeURIComponent(districtId)}`,
 };
 
 /**

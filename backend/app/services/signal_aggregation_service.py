@@ -39,6 +39,7 @@ Design constraints
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from datetime import date, datetime, timezone
 
@@ -50,6 +51,27 @@ from app.storage.signal_store import (
     SignalStore,
     SnapshotKey,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _season_quarter_from_date(dt: datetime) -> tuple[str, str]:
+    """
+    Derive (season_key, quarter_label) from a simulated datetime.
+
+    Uses the same month boundaries as SeasonManager so observations are
+    consistent with SimulationContext.current_season — without importing
+    the simulation module (keeps this service dependency-free).
+
+    Returns one of:
+        ('JAN_APR', 'Q1') | ('MAY_AUG', 'Q2') | ('SEPT_DEC', 'Q3')
+    """
+    m = dt.month
+    if 1 <= m <= 4:
+        return "JAN_APR", "Q1"
+    if 5 <= m <= 8:
+        return "MAY_AUG", "Q2"
+    return "SEPT_DEC", "Q3"
 
 
 class SignalAggregationService:
@@ -100,6 +122,21 @@ class SignalAggregationService:
             The newly generated snapshots (also written to the store).
         """
         active_events = self._filter_active(current_simulated_time)
+
+        # Observability — log season/quarter once per aggregation run at DEBUG.
+        # Derived from current_simulated_time, not from individual bucket dates,
+        # so the log line reflects the simulation's declared "now" consistently.
+        # No control flow depends on this computation.
+        _season, _quarter = _season_quarter_from_date(current_simulated_time)
+        logger.debug(
+            "[Aggregation:district] sim_time=%s season=%s quarter=%s "
+            "active_events=%d",
+            current_simulated_time.date().isoformat(),
+            _season,
+            _quarter,
+            len(active_events),
+        )
+
         snapshots = self._build_snapshots(
             active_events,
             include_hospital=False,

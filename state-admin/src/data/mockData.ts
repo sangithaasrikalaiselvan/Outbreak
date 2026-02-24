@@ -11,6 +11,10 @@ export interface DistrictData {
   erLoad: number;
   icuUsage: number;
   explanation: string;
+  /** 4-quarter case breakdown from the backend (absent on mock data — treated as 0). */
+  quarter_breakdown_v2?: Record<"Q1" | "Q2" | "Q3" | "Q4", number>;
+  /** 4-quarter case breakdown (v3 mapping, absent on mock data — treated as 0). */
+  quarter_breakdown_v3?: Record<"Q1" | "Q2" | "Q3" | "Q4", number>;
 }
 
 export interface ClimateData {

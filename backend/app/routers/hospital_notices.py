@@ -23,13 +23,16 @@ Constraints
 
 from __future__ import annotations
 
+import asyncio
+import json
 from datetime import datetime
-from typing import Optional
+from typing import AsyncGenerator, Optional
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.storage.notification_store import NotificationStore, Notification
+from app.storage.notification_store import NotificationStore, Notification, get_broadcaster
 from app.services.notification_service import NotificationService
 
 
@@ -207,5 +210,65 @@ def mark_notification_read(notification_id: str) -> MarkReadResponse:
         id      = notification_id,
         read    = True,
         message = "Notification marked as read.",
+    )
+
+
+# ======================================================================
+# SSE stream — real-time push to hospital frontends
+# ======================================================================
+
+@router.get(
+    "/stream",
+    summary="Subscribe to real-time notice events for a district (SSE)",
+    response_class=StreamingResponse,
+)
+async def stream_notices(
+    district_id: str = Query(
+        ...,
+        description="The hospital's district — only events scoped to this district are sent.",
+    ),
+) -> StreamingResponse:
+    """
+    Server-Sent Events endpoint.
+
+    The hospital frontend opens a permanent `EventSource` connection here.
+    Whenever a DISTRICT-scoped notification is created for `district_id`
+    (or a STATE-scoped notification is created), the event is pushed
+    immediately — no polling, no delay.
+
+    Each SSE event is a JSON-serialised notification object, identical to
+    the shape returned by GET /api/hospital-notices.
+
+    A keep-alive comment (`: ping`) is emitted every 25 seconds so that
+    proxies and load-balancers don't close idle connections.
+    """
+    broadcaster = get_broadcaster()
+    # Register the running event loop so push() can use call_soon_threadsafe
+    broadcaster.register_loop(asyncio.get_event_loop())
+    q: asyncio.Queue[Notification] = broadcaster.subscribe(district_id)
+
+    async def _generate() -> AsyncGenerator[str, None]:
+        try:
+            while True:
+                try:
+                    notif: Notification = await asyncio.wait_for(q.get(), timeout=25.0)
+                    payload = json.dumps(notif.to_dict())
+                    yield f"data: {payload}\n\n"
+                except asyncio.TimeoutError:
+                    # Keep-alive ping — prevents proxy / browser from closing the connection
+                    yield ": ping\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            broadcaster.unsubscribe(district_id, q)
+
+    return StreamingResponse(
+        _generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection":    "keep-alive",
+            "X-Accel-Buffering": "no",  # disable nginx buffering if behind a proxy
+        },
     )
 

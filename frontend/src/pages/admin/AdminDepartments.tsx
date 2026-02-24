@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Badge } from "@/components/ui/badge";
 import { LogOut, AlertTriangle, User, Activity, Thermometer, Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { usePatients, Department, generateBedId, Patient } from "@/contexts/PatientContext";
+import { usePatients, Department, generateBedId, Patient, BedAssignment } from "@/contexts/PatientContext";
 
 /**
  * AdminDepartments - Bed Grid Management Dashboard
@@ -20,6 +20,9 @@ import { usePatients, Department, generateBedId, Patient } from "@/contexts/Pati
 const AdminDepartments = () => {
   const [selected, setSelected] = useState<Department>("Cardiology");
   const [selectedPatientForDialog, setSelectedPatientForDialog] = useState<Patient | null>(null);
+  // Fallback: shown when bedAssignments knows about a bed but the patient record
+  // is no longer in the in-memory patients array (e.g. after page refresh).
+  const [selectedBedFallback, setSelectedBedFallback] = useState<{ patientId: string; admission: BedAssignment } | null>(null);
   const { departments, addBed, removeBed, getDepartmentStats, assignPatientToBed, unassignPatientFromBed, bedAssignments, patientStatuses, patients, getPatientAdmission } = usePatients();
   
   // Track newly added beds for animation
@@ -247,10 +250,16 @@ const AdminDepartments = () => {
                   const isDischarging = patientStatus === "discharging";
                   const handleBedClick = () => {
                     // Guard: Don't show dialog if patient is discharging (about to be freed)
-                    if (isOccupied && patientId && !isDischarging) {
-                      const patient = patients.find(p => p.id === patientId);
-                      if (patient) {
-                        setSelectedPatientForDialog(patient);
+                    if (!isOccupied || !patientId || isDischarging) return;
+                    const patient = patients.find(p => p.id === patientId);
+                    if (patient) {
+                      setSelectedPatientForDialog(patient);
+                    } else {
+                      // Patient record not in memory (persisted assignment after refresh).
+                      // Show fallback dialog with whatever BedAssignment data we have.
+                      const admission = getPatientAdmission(patientId);
+                      if (admission) {
+                        setSelectedBedFallback({ patientId, admission });
                       }
                     }
                   };
@@ -322,22 +331,94 @@ const AdminDepartments = () => {
         </CardContent>
       </Card>
 
+      {/* Fallback dialog: bed is occupied but patient record is not in memory */}
+      <Dialog open={!!selectedBedFallback} onOpenChange={(open) => !open && setSelectedBedFallback(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <User className="h-5 w-5" />
+              Bed Occupied
+            </DialogTitle>
+            <DialogDescription>
+              Patient record not in current session memory. Showing stored assignment data.
+            </DialogDescription>
+          </DialogHeader>
+          {selectedBedFallback && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs text-muted-foreground">Patient ID</p>
+                  <p className="font-mono text-sm break-all">{selectedBedFallback.patientId}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Priority</p>
+                  <Badge variant={selectedBedFallback.admission.isPriority ? "destructive" : "secondary"}>
+                    {selectedBedFallback.admission.isPriority ? "Priority" : "Standard"}
+                  </Badge>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs text-muted-foreground">Bed</p>
+                  <p className="font-mono font-bold text-sm">{selectedBedFallback.admission.bedId}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Ward</p>
+                  <p className="text-sm">{selectedBedFallback.admission.wardName}</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs text-muted-foreground">Department</p>
+                  <p className="text-sm font-medium">{selectedBedFallback.admission.department}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Admitted At</p>
+                  <p className="text-sm">{new Date(selectedBedFallback.admission.assignedAt).toLocaleTimeString()}</p>
+                </div>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Assignment Reason</p>
+                <p className="text-xs text-muted-foreground italic border rounded-md p-2 bg-muted/40 leading-relaxed">
+                  {selectedBedFallback.admission.assignmentReason}
+                </p>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="outline" size="sm" onClick={() => setSelectedBedFallback(null)}>Close</Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => {
+                    unassignPatientFromBed(selectedBedFallback.patientId);
+                    setSelectedBedFallback(null);
+                  }}
+                >
+                  <LogOut className="h-3 w-3 mr-1" />
+                  Discharge
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* Patient Details Dialog */}
       <Dialog open={!!selectedPatientForDialog} onOpenChange={(open) => !open && setSelectedPatientForDialog(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-lg max-h-[85vh] flex flex-col">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <User className="h-5 w-5" />
               Patient Details
             </DialogTitle>
             <DialogDescription>
-              Bed occupancy information
+              Full patient record and bed assignment
             </DialogDescription>
           </DialogHeader>
           {selectedPatientForDialog && (() => {
             const admission = getPatientAdmission(selectedPatientForDialog.id);
             return (
-              <div className="space-y-4">
+              <div className="space-y-4 overflow-y-auto pr-1">
+                {/* Row 1: ID + Risk */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <p className="text-xs text-muted-foreground">Patient ID</p>
@@ -353,7 +434,8 @@ const AdminDepartments = () => {
                     </Badge>
                   </div>
                 </div>
-                
+
+                {/* Row 2: Age/Gender + Department */}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <p className="text-xs text-muted-foreground">Age / Gender</p>
@@ -365,6 +447,19 @@ const AdminDepartments = () => {
                   </div>
                 </div>
 
+                {/* Row 3: Arrival + Confidence */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Arrival Time</p>
+                    <p className="text-sm">{selectedPatientForDialog.arrivalTime}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">AI Confidence</p>
+                    <p className="text-sm font-medium">{selectedPatientForDialog.confidenceScore}%</p>
+                  </div>
+                </div>
+
+                {/* Vitals */}
                 <div>
                   <p className="text-xs text-muted-foreground mb-1">Vitals</p>
                   <div className="flex gap-3 text-xs">
@@ -383,16 +478,41 @@ const AdminDepartments = () => {
                   </div>
                 </div>
 
+                {/* Symptoms */}
                 <div>
                   <p className="text-xs text-muted-foreground">Symptoms</p>
                   <p className="text-sm">{selectedPatientForDialog.symptoms}</p>
                 </div>
 
+                {/* Pre-existing conditions */}
                 <div>
                   <p className="text-xs text-muted-foreground">Pre-existing Conditions</p>
                   <p className="text-sm">{selectedPatientForDialog.preExistingConditions || "None"}</p>
                 </div>
 
+                {/* Contributing factors */}
+                {selectedPatientForDialog.contributingFactors?.length > 0 && (
+                  <div>
+                    <p className="text-xs text-muted-foreground mb-1">Contributing Factors</p>
+                    <div className="flex flex-wrap gap-1">
+                      {selectedPatientForDialog.contributingFactors.map((f, i) => (
+                        <Badge key={i} variant="outline" className="text-xs">{f}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* AI Reason Summary */}
+                {selectedPatientForDialog.reasonSummary && (
+                  <div>
+                    <p className="text-xs text-muted-foreground mb-1">AI Risk Summary</p>
+                    <p className="text-xs text-muted-foreground italic leading-relaxed border rounded-md p-2 bg-muted/40">
+                      {selectedPatientForDialog.reasonSummary}
+                    </p>
+                  </div>
+                )}
+
+                {/* Bed assignment */}
                 {admission && (
                   <div className="border-t pt-3">
                     <p className="text-xs text-muted-foreground mb-2">Bed Assignment</p>
@@ -404,6 +524,16 @@ const AdminDepartments = () => {
                       <div>
                         <span className="text-muted-foreground">Ward: </span>
                         <span>{admission.wardName}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Priority: </span>
+                        <span className={admission.isPriority ? "text-red-600 font-semibold" : "text-muted-foreground"}>
+                          {admission.isPriority ? "Yes" : "No"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Admitted: </span>
+                        <span className="text-xs">{new Date(admission.assignedAt).toLocaleTimeString()}</span>
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground mt-2">{admission.assignmentReason}</p>
